@@ -1,25 +1,25 @@
 # syntax=docker/dockerfile:1
 
 FROM node:26.13.1-bookworm-slim AS base
-ENV PNPM_HOME="/pnpm"
-ENV PATH="$PNPM_HOME:$PATH"
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl libatomic1 \
-  && rm -rf /var/lib/apt/lists/* \
-  && corepack enable \
-  && corepack prepare pnpm@12.23.0 --activate
+  && rm -rf /var/lib/apt/lists/*
 
-FROM base AS deps
+FROM base AS pnpm-base
+RUN npm install -g pnpm@12.23.0 \
+  && npm cache clean --force
+
+FROM pnpm-base AS deps
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
-FROM base AS migrator
+FROM pnpm-base AS migrator
 WORKDIR /opt/migrator
 RUN printf '{"name":"pdc-migrator","private":true}\n' > package.json \
   && pnpm add --no-save drizzle-kit@0.31.11 drizzle-orm@0.45.4 postgres@4.1.1 tsx@4.23.15
 
-FROM base AS builder
+FROM pnpm-base AS builder
 WORKDIR /app
 ARG R2_PUBLIC_BASE_URL=""
 ARG NEXT_PUBLIC_SITE_URL="http://localhost:3000"

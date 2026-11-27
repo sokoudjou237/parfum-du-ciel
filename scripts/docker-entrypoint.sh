@@ -7,7 +7,7 @@ if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
     exit 1
   fi
   echo "[boot] Running Drizzle PostgreSQL migrations..."
-  /opt/migrator/node_modules/.bin/drizzle-kit migrate --config=/app/drizzle.config.ts
+  NODE_PATH=/opt/migrator/node_modules /opt/migrator/node_modules/.bin/drizzle-kit migrate --config=/app/drizzle.config.ts
   echo "[boot] Migrations applied."
 fi
 
