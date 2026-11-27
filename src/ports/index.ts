@@ -19,3 +19,8 @@ export type {
   VerifiedWebhookEvent,
 } from './payment-provider';
 export type { PdfRenderer, PdfSmokeDocumentInput } from './pdf-renderer';
+export type {
+  RateLimitConsumeInput,
+  RateLimitConsumeResult,
+  RateLimitStore,
+} from './rate-limit-store';

@@ -53,4 +53,23 @@ describe('AD-10 Docker, Coolify v4.7 & CI/GHCR infrastructure envelope', () => {
     expect(backupScript).toContain('openssl enc -aes-256-cbc -pbkdf2');
     expect(backupScript).toContain('BACKUP_RETENTION_DAYS:-30');
   });
+
+  it('keeps src/db/seed.ts self-contained for Docker runner (only relative ./, node:*, drizzle-orm, postgres)', () => {
+    const seedSource = readRepoFile('src/db/seed.ts');
+    const defaultsSource = readRepoFile('src/db/editorial-defaults.ts');
+    const importRegex = /(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g;
+
+    for (const match of seedSource.matchAll(importRegex)) {
+      const specifier = match[1]!;
+      const allowed =
+        specifier.startsWith('./') ||
+        specifier.startsWith('node:') ||
+        specifier === 'postgres' ||
+        specifier === 'drizzle-orm' ||
+        specifier.startsWith('drizzle-orm/');
+      expect(allowed, `src/db/seed.ts uses disallowed Docker import: ${specifier}`).toBe(true);
+    }
+
+    expect(Array.from(defaultsSource.matchAll(importRegex))).toHaveLength(0);
+  });
 });

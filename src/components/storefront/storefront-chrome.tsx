@@ -1,3 +1,4 @@
+import { BandeauAnnonce } from '@/components/storefront/bandeau-annonce';
 import { BarreNavigationMobileBasse } from '@/components/storefront/barre-navigation-mobile-basse';
 import { BarreNavigationVitrine } from '@/components/storefront/barre-navigation-vitrine';
 import { PiedDePage } from '@/components/storefront/pied-de-page';
@@ -10,7 +11,11 @@ export async function StorefrontChrome({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const storeSettings = await getContainer().settings.getStoreSettings();
+  const container = getContainer();
+  const [storeSettings, announcement] = await Promise.all([
+    container.settings.getStoreSettings(),
+    container.editorial.getActiveAnnouncement(),
+  ]);
 
   return (
     <StorefrontShellProvider>
@@ -22,6 +27,7 @@ export async function StorefrontChrome({
           Aller au contenu principal
         </a>
 
+        <BandeauAnnonce banner={announcement} />
         <BarreNavigationVitrine storeSettings={storeSettings} />
 
         <main
