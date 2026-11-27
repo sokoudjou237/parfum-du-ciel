@@ -131,4 +131,48 @@ describe('AD-1 modular boundaries & prohibited patterns', () => {
       expect(content, `${file} imports drizzle-zod`).not.toContain('drizzle-zod');
     }
   });
+
+  it('prevents "use client" components from pulling node:* built-ins via runtime imports', () => {
+    const srcFiles = collectTsFiles(SRC_ROOT);
+    const hasNodeImport = (filePath: string, visited = new Set<string>()): boolean => {
+      if (visited.has(filePath) || !fs.existsSync(filePath)) {
+        return false;
+      }
+      visited.add(filePath);
+      const source = fs.readFileSync(filePath, 'utf8');
+      // Strip `import type ...` lines before checking runtime dependencies
+      const runtimeSource = source.replace(/^import\s+type\b[^;]*;?\s*$/gm, '');
+      const specifiers = extractImportSpecifiers(runtimeSource);
+      for (const spec of specifiers) {
+        if (spec.startsWith('node:')) {
+          return true;
+        }
+        const rel = resolveToSrcRelative(filePath, spec);
+        if (!rel) {
+          continue;
+        }
+        const candidates = [
+          path.join(SRC_ROOT, rel),
+          path.join(SRC_ROOT, `${rel}.ts`),
+          path.join(SRC_ROOT, `${rel}.tsx`),
+          path.join(SRC_ROOT, rel, 'index.ts'),
+        ];
+        for (const candidate of candidates) {
+          if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+            if (hasNodeImport(candidate, visited)) {
+              return true;
+            }
+          }
+        }
+      }
+      return false;
+    };
+
+    for (const file of srcFiles) {
+      const content = fs.readFileSync(file, 'utf8');
+      if (/^\s*['"]use client['"]\s*;?/.test(content)) {
+        expect(hasNodeImport(file), `${file} pulls node:* into browser bundle`).toBe(false);
+      }
+    }
+  });
 });

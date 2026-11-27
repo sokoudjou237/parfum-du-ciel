@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import type { EditorialBannerRow, EditorialPageRow } from '@/db/schema';
+import {
+  CONTACT_SUBJECTS,
+  CONTACT_SUBJECT_LABELS,
+  type ContactSubject,
+} from '@/lib/contact-subjects';
 import { isValidMediaKey } from '@/lib/media-url';
 import { EDITORIAL_PAGE_SLUGS, type EditorialPageSlug } from './defaults';
 
@@ -103,15 +108,7 @@ export interface EditorialPageContent {
   updatedAt: Date;
 }
 
-export const CONTACT_SUBJECTS = ['commande', 'creation', 'rgpd', 'autre'] as const;
-export type ContactSubject = (typeof CONTACT_SUBJECTS)[number];
-
-export const CONTACT_SUBJECT_LABELS: Record<ContactSubject, string> = {
-  commande: 'Question sur une commande ou un retrait Toulouse',
-  creation: 'Information sur nos agendas & calendriers 2027',
-  rgpd: 'Demande RGPD (export / effacement)',
-  autre: 'Autre demande',
-};
+export { CONTACT_SUBJECTS, CONTACT_SUBJECT_LABELS, type ContactSubject };
 
 export function resolveInitialContactSubject(rawParam: string | string[] | undefined): ContactSubject {
   const value = Array.isArray(rawParam) ? rawParam[0] : rawParam;

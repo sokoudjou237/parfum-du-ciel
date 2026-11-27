@@ -10,8 +10,8 @@ import {
   CONTACT_SUBJECTS,
   CONTACT_SUBJECT_LABELS,
   type ContactSubject,
-  type ContactSubmissionResult,
-} from '@/modules/editorial';
+} from '@/lib/contact-subjects';
+import type { ContactSubmissionResult } from '@/modules/editorial';
 
 export type SubmitContactAction = (input: {
   name: string;
