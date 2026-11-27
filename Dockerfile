@@ -17,7 +17,8 @@ RUN pnpm install --frozen-lockfile
 FROM pnpm-base AS migrator
 WORKDIR /opt/migrator
 RUN printf '{"name":"pdc-migrator","private":true}\n' > package.json \
-  && pnpm add --no-save drizzle-kit@0.31.11 drizzle-orm@0.45.4 postgres@4.1.1 tsx@4.23.15
+  && printf 'allowBuilds:\n  esbuild: true\n' > pnpm-workspace.yaml \
+  && pnpm add drizzle-kit@0.31.11 drizzle-orm@0.45.4 postgres@4.1.1 tsx@4.23.15
 
 FROM pnpm-base AS builder
 WORKDIR /app
