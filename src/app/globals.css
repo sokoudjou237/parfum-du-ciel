@@ -1,0 +1,136 @@
+@import "tailwindcss";
+
+:root {
+  /* Palette marque PARFUM DU CIEL — Galerie Épure & Or Brossé + Rose poudré */
+  --surface-base: #ffffff;
+  --surface-card: #faf9f7;
+  --ink-primary: #18181b;
+  --ink-secondary: #52525b;
+  --accent-gold: #7e5e16;
+  --accent-gold-ink: #ffffff;
+  --accent-foil: #c5a049;
+  --blush-soft: #fbf0f2;
+  --blush-ink: #6b3541;
+  --blush-border: #ebd5da;
+  --border-hairline: #e4e2dd;
+  --border-control: #71717a;
+  --destructive: #b91c1c;
+  --destructive-foreground: #ffffff;
+  --ring: #18181b;
+  --status-preorder-bg: #faf3e1;
+  --status-preorder: #6e4f0e;
+  --status-unavail-bg: #f1f0ee;
+  --status-unavail: #52525b;
+
+  /* Mappage shadcn/ui */
+  --background: var(--surface-base);
+  --foreground: var(--ink-primary);
+  --card: var(--surface-card);
+  --card-foreground: var(--ink-primary);
+  --popover: var(--surface-base);
+  --popover-foreground: var(--ink-primary);
+  --primary: var(--accent-gold);
+  --primary-foreground: var(--accent-gold-ink);
+  --secondary: var(--surface-card);
+  --secondary-foreground: var(--ink-primary);
+  --muted: var(--surface-card);
+  --muted-foreground: var(--ink-secondary);
+  --accent: var(--blush-soft);
+  --accent-foreground: var(--blush-ink);
+  --border: var(--border-hairline);
+  --input: var(--border-control);
+  --radius: 0.75rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-surface-base: var(--surface-base);
+  --color-surface-card: var(--surface-card);
+  --color-ink-primary: var(--ink-primary);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-accent-gold: var(--accent-gold);
+  --color-accent-gold-ink: var(--accent-gold-ink);
+  --color-accent-foil: var(--accent-foil);
+  --color-blush-soft: var(--blush-soft);
+  --color-blush-ink: var(--blush-ink);
+  --color-blush-border: var(--blush-border);
+  --color-border-hairline: var(--border-hairline);
+  --color-border-control: var(--border-control);
+  --color-status-preorder-bg: var(--status-preorder-bg);
+  --color-status-preorder: var(--status-preorder);
+  --color-status-unavail-bg: var(--status-unavail-bg);
+  --color-status-unavail: var(--status-unavail);
+
+  --font-serif: var(--font-cormorant), Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --font-sans: var(--font-dm-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
+  --radius-full: 9999px;
+}
+
+html {
+  scroll-padding-top: 104px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@media (max-width: 639.98px) {
+  html:has([data-mobile-bottom-bar="true"]) {
+    scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* WCAG 2.2 AA Focus ring helper */
+.focus-ring-light {
+  @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#18181B] focus-visible:ring-offset-2 focus-visible:ring-offset-white;
+}
+
+.focus-ring-dark {
+  @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFFFFF] focus-visible:ring-offset-2 focus-visible:ring-offset-[#18181B];
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

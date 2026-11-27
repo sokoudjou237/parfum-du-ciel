@@ -1,0 +1,74 @@
+# STATUS DEFINITIONS:
+# ==================
+# Epic Status:
+#   - backlog: Epic not yet started
+#   - in-progress: Epic actively being worked on
+#   - done: All stories in epic completed
+
+# Story Status:
+#   - backlog: Story only exists in epic file
+#   - ready-for-dev: Story file created, ready for development
+#   - in-progress: Developer actively working on implementation
+#   - review: Implementation complete, ready for review
+#   - done: Story completed
+
+# Retrospective Status:
+#   - optional: Can be completed but not required
+#   - done: Retrospective has been completed
+
+# Action Item Status:
+#   - open: Committed during a retrospective, not yet addressed
+#   - in-progress: Actively being worked on
+#   - done: Completed
+
+# WORKFLOW NOTES:
+# ===============
+# - Epic transitions to 'in-progress' automatically when its first story starts (via build's sprint sync)
+# - Stories can be worked in parallel if team capacity allows
+# - Developer typically creates the next story after the previous one is 'done' to incorporate learnings
+# - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
+# - Retrospective appends its action items to action_items; the status view surfaces open ones
+generated: 11-27-2026 09:53
+last_updated: 11-27-2026 14:33
+project: chlorophyll
+project_key: NOKEY
+tracking_system: file-system
+story_location: 
+  /Users/loicsokoudjou/Documents/projets/comm/_bmad-output/implementation-artifacts
+development_status:
+  epic-1: in-progress
+  1-1-initialisation-de-la-boutique-parfum-du-ciel-design-system-e: review
+  1-2-vitrine-éditoriale-d-accueil-bannières-planifiées-et-pages-i: backlog
+  1-3-catalogue-collections-recherche-instantanée-et-fiche-produit: backlog
+  1-4-panier-temps-réel-promotions-et-validation-serveur-des-codes: backlog
+  epic-1-retrospective: optional
+
+  epic-2: backlog
+  2-1-calcul-multi-zones-de-livraison-et-tunnel-checkout-étapes-1: backlog
+  2-2-verrouillage-atomique-de-stock-quotas-précommande-et-paniers: backlog
+  2-3-paiement-cb-eur-via-stripe-deferred-paymentelement-saq-a-3ds: backlog
+  2-4-traitement-idempotent-des-webhooks-stripe-et-création-atomiq: backlog
+  2-5-cron-d-expiration-60-s-tie-breaker-3ds2-tardif-et-reprise-ap: backlog
+  epic-2-retrospective: optional
+
+  epic-3: backlog
+  3-1-facturation-pdf-séquentielle-immuable-outbox-r2-privé-10-ans: backlog
+  3-2-notifications-email-transactionnelles-resend-react-email-v6: backlog
+  3-3-suivi-invité-anti-énumération-suivi-suivi-token-et-télécharg: backlog
+  3-4-compte-client-facultatif-connexion-compte-historique-et-droi: backlog
+  epic-3-retrospective: optional
+
+  epic-4: backlog
+  4-1-authentification-privée-admin-seed-admin-ts-tableau-de-bord: backlog
+  4-2-gestion-autonome-du-catalogue-simple-catégories-et-visuels-a: backlog
+  4-3-pilotage-des-précommandes-arrivages-avion-bateau-et-bascule: backlog
+  4-4-configuration-autonome-des-promotions-livraisons-multi-zones: backlog
+  4-5-gestion-des-commandes-précommandes-expéditions-et-remboursem: backlog
+  4-6-annuaire-clients-rgpd-admin-clients-et-éditeur-bannières-5-p: backlog
+  epic-4-retrospective: optional
+
+  epic-5: backlog
+  5-1-wishlist-favoris-hybride-localstorage-invité-synchronisation: backlog
+  5-2-affichage-et-dépôt-modéré-d-avis-clients-section-avis-client: backlog
+  5-3-modération-administrateur-des-avis-admin-avis-et-intégration: backlog
+  epic-5-retrospective: optional

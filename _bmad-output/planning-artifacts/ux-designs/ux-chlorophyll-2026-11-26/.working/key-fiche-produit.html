@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>chlorophyll — Écran clé : Fiche produit (Précommande &amp; Temporairement indisponible)</title>
+  <style>
+    /* ==========================================================================
+       KEY SCREEN MOCKUP — FICHE PRODUIT (ÉTATS PRÉCOMMANDE & INDISPONIBLE)
+       Offline self-contained · Inline CSS only · Zero JS · Zero network requests
+
+       GOVERNING SPINE SECTIONS:
+       - DESIGN.md
+         · Brand & Style (Galerie Épure & Or Brossé · Direction B — Vitrine Instagram Rythmée)
+         · Colors (surface-base #FFFFFF, surface-card #FAF9F7, ink-primary #18181B,
+           ink-secondary #52525B, accent-gold #7E5E16 / #FFFFFF, accent-foil #C5A049,
+           blush-soft #FBF0F2 / #6B3541 / #EBD5DA, border-hairline #E4E2DD,
+           status-preorder #6E4F0E / #FAF3E1, status-unavail #52525B / #F1F0EE)
+         · Typography (Cormorant Garamond 600/700 + DM Sans 400/600/700 + system fallbacks;
+           tabular-nums on prices, strikethrough prices, quantities, dimensions & weights)
+         · Layout & Spacing (mobile < 640px: margin 12px, spacing scale 4px)
+         · Elevation & Depth (1px border-hairline, subtle 0 1px 2px rgba(24,24,27,0.04),
+           prefers-reduced-motion: reduce)
+         · Shapes (sm 6px badges, md 8px quantity stepper, lg 12px gallery/callout/specs,
+           full 9999px CTA & promo pills)
+         · Components (bandeau-annonce, barre-navigation-vitrine, badge-etat-produit,
+           Button primary/disabled, Card specs)
+       - EXPERIENCE.md
+         · Information Architecture (Fiche produit `/produits/[slug]` : galerie photos,
+           description, poids/format indicatif, prix + prix barré, statut, ajout panier)
+         · Voice and Tone (vouvoiement chaleureux artisanal, « TVA non applicable, art. 293 B du CGI »,
+           « Précommande · Expédition estimée à partir de mi-décembre »,
+           « Cet article est temporairement réservé par un autre panier en cours de paiement. »,
+           « Retrait à l'atelier (Toulouse) — Offert », aucune minuterie artificielle)
+         · Component Patterns (barre-navigation-vitrine, badge-etat-produit, Button)
+         · State Patterns (Produit Précommande vs Temporairement indisponible : TTL 10 min,
+           aucune confusion avec Épuisé)
+         · Accessibility Floor (WCAG 2.2 AA, cibles tactiles >= 44x44px, états jamais
+           véhiculés par la couleur seule)
+         · Key Flows (Flow 1 étape 2 : Agenda 2027 — L'Essentiel en Précommande ;
+           Flow 2 étape 2 : Calendrier 2027 — Botanique Temporairement indisponible 24,00 € / 28,00 €)
+       ========================================================================== */
+
+    :root {
+      /* DESIGN.md · Colors */
+      --surface-base: #FFFFFF;
+      --surface-card: #FAF9F7;
+      --ink-primary: #18181B;
+      --ink-secondary: #52525B;
+      --accent-gold: #7E5E16;
+      --accent-gold-ink: #FFFFFF;
+      --accent-foil: #C5A049;
+      --blush-soft: #FBF0F2;
+      --blush-ink: #6B3541;
+      --blush-border: #EBD5DA;
+      --border-hairline: #E4E2DD;
+      --status-preorder-bg: #FAF3E1;
+      --status-preorder: #6E4F0E;
+      --status-unavail-bg: #F1F0EE;
+      --status-unavail: #52525B;
+
+      /* DESIGN.md · Typography (sans requête réseau) */
+      --font-serif: "Cormorant Garamond", Georgia, "Iowan Old Style", "Times New Roman", serif;
+      --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+      /* DESIGN.md · Shapes */
+      --rounded-sm: 6px;
+      --rounded-md: 8px;
+      --rounded-lg: 12px;
+      --rounded-xl: 14px;
+      --rounded-full: 9999px;
+
+      /* DESIGN.md · Spacing */
+      --sp-1: 4px;
+      --sp-2: 8px;
+      --sp-3: 12px;
+      --sp-4: 16px;
+      --sp-5: 20px;
+      --sp-6: 24px;
+      --sp-8: 32px;
+
+      /* Studio presentation backdrop */
+      --studio-bg: #F2F1EE;
+      --studio-ink: #18181B;
+      --studio-muted: #52525B;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      margin: 0;
+      padding: var(--sp-6) var(--sp-4) 56px;
+      background-color: var(--studio-bg);
+      color: var(--studio-ink);
+      font-family: var(--font-sans);
+      line-height: 1.45;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button {
+      font-family: inherit;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--ink-primary);
+      outline-offset: 2px;
+    }
+
+    /* ==========================================================================
+       PRESENTATION BOARD SHELL
+       ========================================================================== */
+    .board {
+      max-width: 920px;
+      margin: 0 auto;
+    }
+
+    .board-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: var(--sp-3) var(--sp-6);
+      padding-bottom: var(--sp-4);
+      margin-bottom: var(--sp-6);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .board-kicker {
+      margin: 0 0 var(--sp-1);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--studio-muted);
+    }
+
+    .board-title {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: clamp(22px, 2.5vw, 28px);
+      font-weight: 600;
+      line-height: 1.18;
+      letter-spacing: -0.015em;
+      color: var(--ink-primary);
+    }
+
+    .board-subtitle {
+      margin: var(--sp-1) 0 0;
+      font-size: 13px;
+      color: var(--studio-muted);
+      max-width: 68ch;
+    }
+
+    .board-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--sp-2);
+      padding: 6px var(--sp-3);
+      background-color: var(--surface-base);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-full);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      white-space: nowrap;
+    }
+
+    .frames-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: var(--sp-8);
+      justify-items: center;
+      align-items: start;
+    }
+
+    @media (min-width: 840px) {
+      .frames-grid {
+        grid-template-columns: repeat(2, auto);
+        justify-content: center;
+        gap: var(--sp-8);
+      }
+    }
+
+    .frame-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 100%;
+      max-width: 387px;
+    }
+
+    .screen-caption {
+      width: 375px;
+      max-width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin: 0 0 var(--sp-2);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--studio-muted);
+    }
+
+    .screen-caption-sub {
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      text-transform: none;
+      color: var(--ink-secondary);
+    }
+
+    /* ==========================================================================
+       375PX MOBILE DEVICE FRAME
+       Inner viewport = 375px exact (+ 6px bezel per side = 387px outer)
+       ========================================================================== */
+    .phone-frame {
+      width: 387px;
+      max-width: 100%;
+      background-color: var(--surface-base);
+      color: var(--ink-primary);
+      border-radius: 30px;
+      border: 6px solid #262523;
+      box-shadow: 0 16px 36px rgba(24, 24, 27, 0.11), 0 2px 6px rgba(24, 24, 27, 0.06);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .phone-statusbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 26px;
+      padding: 0 var(--sp-4);
+      background-color: var(--surface-base);
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-primary);
+    }
+
+    .phone-notch {
+      width: 68px;
+      height: 13px;
+      background-color: #262523;
+      border-radius: var(--rounded-full);
+    }
+
+    .statusbar-icons {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    /* ==========================================================================
+       SHARED STOREFRONT HEADER (bandeau-annonce + barre-navigation-vitrine)
+       ========================================================================== */
+    .bandeau-annonce {
+      display: block;
+      width: 100%;
+      min-height: 28px;
+      padding: var(--sp-1) var(--sp-3);
+      background-color: var(--blush-soft);
+      color: var(--blush-ink);
+      font-size: 10.5px;
+      font-weight: 600;
+      line-height: 1.35;
+      letter-spacing: 0.01em;
+      text-align: center;
+    }
+
+    .barre-navigation-vitrine {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 50px;
+      padding: 0 var(--sp-1);
+      background-color: var(--surface-base);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .nav-left {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .nav-right {
+      display: flex;
+      align-items: center;
+    }
+
+    .nav-icon-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 44px;
+      height: 44px;
+      border-radius: var(--rounded-md);
+      color: var(--ink-primary);
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .brand-wordmark {
+      font-family: var(--font-serif);
+      font-size: 19px;
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -0.02em;
+      color: var(--ink-primary);
+    }
+
+    .bag-badge {
+      position: absolute;
+      top: 6px;
+      right: 5px;
+      min-width: 16px;
+      height: 16px;
+      padding: 0 4px;
+      border-radius: var(--rounded-full);
+      background-color: var(--accent-gold);
+      color: var(--accent-gold-ink);
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 16px;
+      font-variant-numeric: tabular-nums;
+      text-align: center;
+    }
+
+    /* ==========================================================================
+       FICHE PRODUIT CONTENT
+       ========================================================================== */
+    .pdp-body {
+      padding: var(--sp-3) var(--sp-3) var(--sp-5);
+      display: flex;
+      flex-direction: column;
+      gap: var(--sp-3);
+    }
+
+    .pdp-breadcrumb {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      padding: 2px 0;
+    }
+
+    /* Galerie photo + points indicateurs */
+    .pdp-gallery {
+      display: flex;
+      flex-direction: column;
+      gap: var(--sp-2);
+    }
+
+    .pdp-gallery-stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3.4;
+      background-color: var(--surface-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-lg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .pdp-gallery-stage--unavail svg {
+      opacity: 0.7;
+    }
+
+    .pdp-gallery-counter {
+      position: absolute;
+      bottom: var(--sp-2);
+      right: var(--sp-2);
+      padding: 3px 8px;
+      border-radius: var(--rounded-full);
+      background-color: var(--surface-base);
+      border: 1px solid var(--border-hairline);
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-secondary);
+    }
+
+    .pdp-dots {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .pdp-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: var(--rounded-full);
+      background-color: var(--border-hairline);
+    }
+
+    .pdp-dot--active {
+      width: 18px;
+      background-color: var(--accent-gold);
+    }
+
+    /* badge-etat-produit (badge-statut-stock) */
+    .badge-etat-produit {
+      display: inline-block;
+      align-self: flex-start;
+      padding: 4px 9px;
+      border-radius: var(--rounded-sm);
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.3;
+      letter-spacing: 0.01em;
+    }
+
+    .badge-preorder {
+      background-color: var(--status-preorder-bg);
+      color: var(--status-preorder);
+    }
+
+    .badge-unavail {
+      background-color: var(--status-unavail-bg);
+      color: var(--status-unavail);
+    }
+
+    .pdp-title {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: 24px;
+      font-weight: 600;
+      line-height: 1.15;
+      letter-spacing: -0.015em;
+      color: var(--ink-primary);
+    }
+
+    .pdp-price-block {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .pdp-price-row {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: var(--sp-2);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pdp-price-current {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .pdp-price-old {
+      font-size: 15px;
+      color: var(--ink-secondary);
+      text-decoration: line-through;
+    }
+
+    .pdp-promo-pill {
+      padding: 2px 8px;
+      border-radius: var(--rounded-full);
+      background-color: var(--blush-soft);
+      border: 1px solid var(--blush-border);
+      color: var(--blush-ink);
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .pdp-tax-note {
+      margin: 0;
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    /* Callout état temporairement indisponible (calme, sans faux compte à rebours) */
+    .unavail-callout {
+      padding: var(--sp-3);
+      border-radius: var(--rounded-lg);
+      background-color: var(--status-unavail-bg);
+      border: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .unavail-callout-title {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.38;
+      color: var(--ink-primary);
+    }
+
+    .unavail-callout-desc {
+      margin: 0;
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: var(--ink-secondary);
+    }
+
+    /* Zone quantité + CTA */
+    .pdp-purchase-row {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: var(--sp-2);
+      align-items: center;
+    }
+
+    .qty-stepper {
+      display: inline-flex;
+      align-items: center;
+      height: 44px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-md);
+      background-color: var(--surface-base);
+      overflow: hidden;
+    }
+
+    .qty-stepper--disabled {
+      background-color: var(--status-unavail-bg);
+      color: var(--status-unavail);
+    }
+
+    .qty-btn {
+      width: 38px;
+      height: 44px;
+      border: none;
+      background: transparent;
+      color: inherit;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .qty-btn:disabled {
+      cursor: not-allowed;
+      opacity: 0.65;
+    }
+
+    .qty-value {
+      min-width: 28px;
+      text-align: center;
+      font-size: 14px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pdp-cta {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      min-height: 44px;
+      padding: 10px var(--sp-4);
+      border-radius: var(--rounded-full);
+      font-size: 13.5px;
+      font-weight: 600;
+      line-height: 1.2;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: opacity 200ms ease-out;
+    }
+
+    .pdp-cta--gold {
+      background-color: var(--accent-gold);
+      color: var(--accent-gold-ink);
+    }
+
+    .pdp-cta--disabled {
+      background-color: var(--status-unavail-bg);
+      color: var(--status-unavail);
+      border-color: var(--border-hairline);
+      cursor: not-allowed;
+      font-size: 12.5px;
+    }
+
+    .pdp-reassurance {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: var(--sp-2) var(--sp-3);
+      border-radius: var(--rounded-md);
+      background-color: var(--blush-soft);
+      border: 1px solid var(--blush-border);
+      color: var(--blush-ink);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .pdp-reassurance-sub {
+      font-weight: 400;
+      font-size: 11.5px;
+    }
+
+    /* Description & caractéristiques techniques (dimensions / poids) */
+    .pdp-desc-section {
+      display: flex;
+      flex-direction: column;
+      gap: var(--sp-2);
+      padding-top: var(--sp-2);
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    .pdp-subhead {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .pdp-description {
+      margin: 0;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--ink-secondary);
+    }
+
+    .pdp-specs {
+      margin: 0;
+      padding: var(--sp-3);
+      border-radius: var(--rounded-lg);
+      background-color: var(--surface-card);
+      border: 1px solid var(--border-hairline);
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 7px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .spec-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: var(--sp-3);
+      font-size: 12.5px;
+    }
+
+    .spec-row dt {
+      color: var(--ink-secondary);
+    }
+
+    .spec-row dd {
+      margin: 0;
+      font-weight: 600;
+      color: var(--ink-primary);
+      text-align: right;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0ms !important;
+        animation-duration: 0ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="board">
+    <header class="board-header">
+      <div>
+        <p class="board-kicker">chlorophyll · Écran clé 2 · Mobile 375 px</p>
+        <h1 class="board-title">Fiche produit — États critiques de disponibilité</h1>
+        <p class="board-subtitle">
+          Comparatif des deux états clés sur fiche mobile : précommande avec fenêtre d'expédition estimée, et réservation temporaire active pendant un paiement concurrent (sans faux compte à rebours).
+        </p>
+      </div>
+      <div class="board-pill">CAP-1 · CAP-5 · CAP-9</div>
+    </header>
+
+    <section class="frames-grid" aria-label="États de la fiche produit">
+      <!-- ==================================================================
+           FRAME A : FICHE PRODUIT — ÉTAT PRÉCOMMANDE
+           ================================================================== -->
+      <div class="frame-col">
+        <p class="screen-caption">
+          <span>A · État Précommande</span>
+          <span class="screen-caption-sub">Agenda 2027 — L'Essentiel</span>
+        </p>
+
+        <div class="phone-frame" role="region" aria-label="Fiche produit en précommande">
+          <div class="phone-statusbar">
+            <span>9:41</span>
+            <span class="phone-notch" aria-hidden="true"></span>
+            <span class="statusbar-icons" aria-hidden="true">5G · 100%</span>
+          </div>
+
+          <a class="bandeau-annonce" href="#atelier">
+            Précommandes 2027 ouvertes · Retrait à l'atelier (Toulouse) offert
+          </a>
+
+          <header class="barre-navigation-vitrine">
+            <div class="nav-left">
+              <button class="nav-icon-btn" type="button" aria-label="Ouvrir le menu">
+                <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+                  <line x1="2.5" y1="5" x2="15.5" y2="5" />
+                  <line x1="2.5" y1="9" x2="15.5" y2="9" />
+                  <line x1="2.5" y1="13" x2="15.5" y2="13" />
+                </svg>
+              </button>
+              <span class="brand-wordmark">chlorophyll</span>
+            </div>
+            <div class="nav-right">
+              <button class="nav-icon-btn" type="button" aria-label="Rechercher">
+                <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                  <circle cx="8" cy="8" r="5" />
+                  <line x1="11.8" y1="11.8" x2="15.5" y2="15.5" stroke-linecap="round" />
+                </svg>
+              </button>
+              <button class="nav-icon-btn" type="button" aria-label="Mon compte">
+                <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                  <circle cx="9" cy="6" r="3" />
+                  <path d="M3.5 15.2c1-2.5 3-3.7 5.5-3.7s4.5 1.2 5.5 3.7" stroke-linecap="round" />
+                </svg>
+              </button>
+              <button class="nav-icon-btn" type="button" aria-label="Ouvrir votre panier">
+                <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3.5 6.2h11l-.9 8.8H4.4L3.5 6.2z" />
+                  <path d="M6.2 6.2V4.8a2.8 2.8 0 0 1 5.6 0v1.4" />
+                </svg>
+              </button>
+            </div>
+          </header>
+
+          <article class="pdp-body">
+            <a class="pdp-breadcrumb" href="#agendas">← Agendas 2027</a>
+
+            <div class="pdp-gallery">
+              <div class="pdp-gallery-stage" aria-label="Visuel de l'Agenda 2027 — L'Essentiel">
+                <svg width="180" height="210" viewBox="0 0 180 210" fill="none" aria-hidden="true">
+                  <rect x="26" y="16" width="126" height="172" rx="8" fill="#FAF3E1" stroke="#C5A049" stroke-width="1.8" />
+                  <line x1="44" y1="16" x2="44" y2="188" stroke="#E4E2DD" stroke-width="1.6" />
+                  <path d="M124 188v16l-8-5.5-8 5.5v-16" fill="#7E5E16" />
+                  <rect x="64" y="48" width="66" height="94" rx="4" fill="#FFFFFF" stroke="#E4E2DD" stroke-width="1" />
+                  <circle cx="97" cy="82" r="15" fill="#FBF0F2" stroke="#C5A049" stroke-width="1.2" />
+                  <path d="M97 92V71M97 85c-5-2-8-5-9-9 5 1 8 4 9 9zm0-5c5-2 8-5 9-9-5 1-8 4-9 9z" stroke="#6B3541" stroke-width="1.2" fill="none" />
+                  <text x="97" y="118" text-anchor="middle" font-family="Georgia, serif" font-size="14" font-weight="600" fill="#6E4F0E">2027</text>
+                  <text x="97" y="131" text-anchor="middle" font-family="sans-serif" font-size="7.5" letter-spacing="1.4" fill="#52525B">L'ESSENTIEL</text>
+                </svg>
+                <span class="pdp-gallery-counter">1 / 4</span>
+              </div>
+              <div class="pdp-dots" aria-label="Navigation galerie photos">
+                <span class="pdp-dot pdp-dot--active"></span>
+                <span class="pdp-dot"></span>
+                <span class="pdp-dot"></span>
+                <span class="pdp-dot"></span>
+              </div>
+            </div>
+
+            <span class="badge-etat-produit badge-preorder">
+              Précommande · Expédition estimée à partir de mi-décembre
+            </span>
+
+            <h2 class="pdp-title">Agenda 2027 — L'Essentiel</h2>
+
+            <div class="pdp-price-block">
+              <div class="pdp-price-row">
+                <span class="pdp-price-current">29,00 €</span>
+              </div>
+              <p class="pdp-tax-note">TVA non applicable, art. 293 B du CGI</p>
+            </div>
+
+            <div class="pdp-purchase-row">
+              <div class="qty-stepper" role="group" aria-label="Quantité souhaitée">
+                <button class="qty-btn" type="button" aria-label="Diminuer la quantité">−</button>
+                <span class="qty-value">1</span>
+                <button class="qty-btn" type="button" aria-label="Augmenter la quantité">+</button>
+              </div>
+              <button class="pdp-cta pdp-cta--gold" type="button">Précommander</button>
+            </div>
+
+            <div class="pdp-reassurance">
+              <span>Retrait à l'atelier (Toulouse) — Offert</span>
+              <span class="pdp-reassurance-sub">Expédition France métropolitaine, La Réunion et international</span>
+            </div>
+
+            <section class="pdp-desc-section" aria-label="Description et caractéristiques">
+              <h3 class="pdp-subhead">Présentation</h3>
+              <p class="pdp-description">
+                Conçu et illustré à la main dans notre atelier toulousain, l'Agenda 2027 — L'Essentiel vous accompagne semaine après semaine sur un papier ivoire 120 g/m² doux à la plume. Sa couverture souple est rehaussée d'un marquage doré discret et d'un ruban marque-page assorti. Le règlement à la précommande confirme votre exemplaire dès aujourd'hui.
+              </p>
+
+              <dl class="pdp-specs">
+                <div class="spec-row">
+                  <dt>Format</dt>
+                  <dd>A5 · 14,8 × 21 cm</dd>
+                </div>
+                <div class="spec-row">
+                  <dt>Poids indicatif</dt>
+                  <dd>340 g</dd>
+                </div>
+                <div class="spec-row">
+                  <dt>Pagination &amp; papier</dt>
+                  <dd>192 pages · 120 g/m²</dd>
+                </div>
+                <div class="spec-row">
+                  <dt>Expédition estimée</dt>
+                  <dd>À partir de mi-décembre</dd>
+                </div>
+              </dl>
+            </section>
+          </article>
+        </div>
+      </div>
+
+      <!-- ==================================================================
+           FRAME B : FICHE PRODUIT — ÉTAT TEMPORAIREMENT INDISPONIBLE
+           ================================================================== -->
+      <div class="frame-col">
+        <p class="screen-caption">
+          <span>B · Temporairement indisponible</span>
+          <span class="screen-caption-sub">Calendrier 2027 — Botanique</span>
+        </p>
+
+        <div class="phone-frame" role="region" aria-label="Fiche produit temporairement indisponible">
+          <div class="phone-statusbar">
+            <span>9:41</span>
+            <span class="phone-notch" aria-hidden="true"></span>
+            <span class="statusbar-icons" aria-hidden="true">5G · 100%</span>
+          </div>
+
+          <a class="bandeau-annonce" href="#atelier">
+            Précommandes 2027 ouvertes · Retrait à l'atelier (Toulouse) offert
+          </a>
+
+          <header class="barre-navigation-vitrine">
+            <div class="nav-left">
+              <button class="nav-icon-btn" type="button" aria-label="Ouvrir le menu">
+                <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+                  <line x1="2.5" y1="5" x2="15.5" y2="5" />
+                  <line x1="2.5" y1="9" x2="15.5" y2="9" />
+                  <line x1="2.5" y1="13" x2="15.5" y2="13" />
+                </svg>
+              </button>
+              <span class="brand-wordmark">chlorophyll</span>
+            </div>
+            <div class="nav-right">
+              <button class="nav-icon-btn" type="button" aria-label="Rechercher">
+                <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                  <circle cx="8" cy="8" r="5" />
+                  <line x1="11.8" y1="11.8" x2="15.5" y2="15.5" stroke-linecap="round" />
+                </svg>
+              </button>
+              <button class="nav-icon-btn" type="button" aria-label="Mon compte">
+                <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                  <circle cx="9" cy="6" r="3" />
+                  <path d="M3.5 15.2c1-2.5 3-3.7 5.5-3.7s4.5 1.2 5.5 3.7" stroke-linecap="round" />
+                </svg>
+              </button>
+              <button class="nav-icon-btn" type="button" aria-label="Ouvrir votre panier">
+                <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3.5 6.2h11l-.9 8.8H4.4L3.5 6.2z" />
+                  <path d="M6.2 6.2V4.8a2.8 2.8 0 0 1 5.6 0v1.4" />
+                </svg>
+              </button>
+            </div>
+          </header>
+
+          <article class="pdp-body">
+            <a class="pdp-breadcrumb" href="#calendriers">← Calendriers</a>
+
+            <div class="pdp-gallery">
+              <div class="pdp-gallery-stage pdp-gallery-stage--unavail" aria-label="Visuel du Calendrier 2027 — Botanique">
+                <svg width="180" height="210" viewBox="0 0 180 210" fill="none" aria-hidden="true">
+                  <rect x="26" y="18" width="128" height="168" rx="6" fill="#FFFFFF" stroke="#D4D2CC" stroke-width="1.6" />
+                  <circle cx="90" cy="27" r="3.5" fill="#F1F0EE" stroke="#A1A1AA" stroke-width="1.2" />
+                  <line x1="26" y1="48" x2="154" y2="48" stroke="#E4E2DD" stroke-width="1.2" />
+                  <text x="90" y="39" text-anchor="middle" font-family="Georgia, serif" font-size="11" font-weight="600" fill="#52525B">JANVIER 2027</text>
+                  <path d="M90 144V74M90 120c-15-5-24-13-27-24 15 2.5 23 10 27 24zm0-14c15-5 24-13 27-24-15 2.5-23 10-27 24zm0-16c-11-4-17-10-19-18 11 2 16 7 19 18z" stroke="#52525B" stroke-width="1.5" fill="#F1F0EE" />
+                  <line x1="48" y1="160" x2="132" y2="160" stroke="#E4E2DD" stroke-width="1" />
+                  <line x1="48" y1="170" x2="132" y2="170" stroke="#E4E2DD" stroke-width="1" />
+                </svg>
+                <span class="pdp-gallery-counter">1 / 3</span>
+              </div>
+              <div class="pdp-dots" aria-label="Navigation galerie photos">
+                <span class="pdp-dot pdp-dot--active"></span>
+                <span class="pdp-dot"></span>
+                <span class="pdp-dot"></span>
+              </div>
+            </div>
+
+            <span class="badge-etat-produit badge-unavail">
+              Temporairement indisponible
+            </span>
+
+            <h2 class="pdp-title">Calendrier 2027 — Botanique</h2>
+
+            <div class="pdp-price-block">
+              <div class="pdp-price-row">
+                <span class="pdp-price-current">24,00 €</span>
+                <span class="pdp-price-old">28,00 €</span>
+                <span class="pdp-promo-pill">Offre de lancement</span>
+              </div>
+              <p class="pdp-tax-note">TVA non applicable, art. 293 B du CGI</p>
+            </div>
+
+            <div class="unavail-callout" role="status" aria-live="polite">
+              <p class="unavail-callout-title">
+                Cet article est temporairement réservé par un autre panier en cours de paiement.
+              </p>
+              <p class="unavail-callout-desc">
+                La réservation reste active pendant une fenêtre de 10 minutes. Si le règlement n'est pas finalisé, ce calendrier redevient automatiquement disponible.
+              </p>
+            </div>
+
+            <div class="pdp-purchase-row">
+              <div class="qty-stepper qty-stepper--disabled" role="group" aria-label="Sélecteur de quantité indisponible">
+                <button class="qty-btn" type="button" disabled aria-label="Diminuer la quantité">−</button>
+                <span class="qty-value">1</span>
+                <button class="qty-btn" type="button" disabled aria-label="Augmenter la quantité">+</button>
+              </div>
+              <button class="pdp-cta pdp-cta--disabled" type="button" disabled>Temporairement indisponible</button>
+            </div>
+
+            <section class="pdp-desc-section" aria-label="Description et caractéristiques">
+              <h3 class="pdp-subhead">Présentation</h3>
+              <p class="pdp-description">
+                Douze planches botaniques peintes à l'aquarelle et imprimées en petite série sur papier création texturé 300 g/m². Chaque mois se détache proprement en fin de période pour être conservé ou encadré comme une illustration murale.
+              </p>
+
+              <dl class="pdp-specs">
+                <div class="spec-row">
+                  <dt>Format</dt>
+                  <dd>A4 mural · 21 × 29,7 cm</dd>
+                </div>
+                <div class="spec-row">
+                  <dt>Poids indicatif</dt>
+                  <dd>260 g</dd>
+                </div>
+                <div class="spec-row">
+                  <dt>Papier &amp; feuillets</dt>
+                  <dd>13 feuillets · 300 g/m²</dd>
+                </div>
+                <div class="spec-row">
+                  <dt>Disponibilité</dt>
+                  <dd>Réservation paiement en cours</dd>
+                </div>
+              </dl>
+            </section>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

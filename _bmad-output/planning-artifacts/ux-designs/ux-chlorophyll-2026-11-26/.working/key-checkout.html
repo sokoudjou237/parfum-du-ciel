@@ -1,0 +1,1436 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tunnel checkout (3 étapes) — chlorophyll</title>
+  <style>
+    /* ==========================================================================
+       KEY SCREEN 3: TUNNEL CHECKOUT (3 ÉTAPES) — ÉTAPES 2 & 3 + VARIANTES ERREUR
+       Offline self-contained mock: inline CSS only, zero JS, zero external network.
+
+       Governing Spine Sections:
+       - DESIGN.md
+         · Brand & Style (Galerie Épure & Or Brossé · Direction B · socle shadcn/ui)
+         · Colors (#FFFFFF, #FAF9F7, #18181B, #52525B, #7E5E16/#FFFFFF, #C5A049,
+                   #FBF0F2/#6B3541, #E4E2DD, #FAF3E1/#6E4F0E, #F1F0EE/#52525B,
+                   shadcn destructive)
+         · Typography (Cormorant Garamond / repli Georgia ; DM Sans / pile système ;
+                       tabular-nums sur tous prix, totaux, frais et compteurs)
+         · Layout & Spacing (tunnel-checkout mobile-first 1 colonne + accordéon/récap)
+         · Elevation & Depth (étagement tonal, filets 1px #E4E2DD, 200ms ease-out)
+         · Shapes (rounded.xs 4px checkbox, rounded.sm 6px badge, rounded.md 8px inputs,
+                   rounded.lg 12px cartes livraison & PSP, rounded.full boutons)
+         · Components: tunnel-checkout, selecteur-livraison, module-paiement-cb,
+                       badge-etat-produit
+       - EXPERIENCE.md
+         · Information Architecture: Tunnel checkout (3 étapes) (/commande)
+         · Voice and Tone (vouvoiement chaleureux artisanal, art. 293 B CGI, douane/octroi
+                           de mer, CGV non pré-cochée avec lien /cgv, erreur calme 3DS2)
+         · Component Patterns: tunnel-checkout, selecteur-livraison, module-paiement-cb
+         · State Patterns: Produit Précommande, Zone hors périmètre / douane,
+                           Case CGV non cochée, Échec / refus / expiration TTL CB
+         · Interaction Primitives & Accessibility Floor (WCAG 2.2 AA, cibles >= 44px,
+           aria-live, prefers-reduced-motion)
+         · Key Flows: Flow 1 (Inès — La Réunion), Flow 2 (Camille — Retrait Toulouse &
+                      reprise après échec 3DS2)
+       ========================================================================== */
+
+    :root {
+      --font-serif: "Cormorant Garamond", Georgia, "Iowan Old Style", "Times New Roman", serif;
+      --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+
+      /* Jetons exacts DESIGN.md */
+      --surface-base: #FFFFFF;
+      --surface-card: #FAF9F7;
+      --ink-primary: #18181B;
+      --ink-secondary: #52525B;
+      --accent-gold: #7E5E16;
+      --accent-gold-ink: #FFFFFF;
+      --accent-foil: #C5A049;
+      --blush-soft: #FBF0F2;
+      --blush-ink: #6B3541;
+      --blush-border: #EBD5DA;
+      --border-hairline: #E4E2DD;
+      --status-preorder-bg: #FAF3E1;
+      --status-preorder: #6E4F0E;
+      --status-unavail-bg: #F1F0EE;
+      --status-unavail: #52525B;
+
+      /* Jetons shadcn destructive (WCAG AA+ sur fond clair) */
+      --destructive: #B91C1C;
+      --destructive-border: #DC2626;
+      --destructive-bg: #FEF2F2;
+      --destructive-ink: #991B1B;
+
+      /* Rayons DESIGN.md */
+      --rounded-xs: 4px;
+      --rounded-sm: 6px;
+      --rounded-md: 8px;
+      --rounded-lg: 12px;
+      --rounded-xl: 14px;
+      --rounded-full: 9999px;
+
+      /* Toile studio neutre */
+      --studio-bg: #F2F1EE;
+      --studio-border: #DCDAD3;
+      --studio-muted: #52504B;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      margin: 0;
+      padding: 28px 18px 56px;
+      background-color: var(--studio-bg);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    a {
+      color: inherit;
+    }
+
+    button, input {
+      font-family: inherit;
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0ms !important;
+        animation-duration: 0ms !important;
+      }
+    }
+
+    /* ==========================================================================
+       PRESENTATION BOARD SHELL
+       ========================================================================== */
+    .board {
+      max-width: 1080px;
+      margin: 0 auto;
+    }
+
+    .board-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 12px 24px;
+      padding-bottom: 16px;
+      margin-bottom: 24px;
+      border-bottom: 1px solid #DFDDD7;
+    }
+
+    .board-kicker {
+      margin: 0 0 4px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--studio-muted);
+    }
+
+    .board-title {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: 28px;
+      font-weight: 600;
+      line-height: 1.15;
+      letter-spacing: -0.015em;
+      color: var(--ink-primary);
+    }
+
+    .board-subtitle {
+      margin: 5px 0 0;
+      font-size: 13px;
+      color: var(--ink-secondary);
+      max-width: 72ch;
+    }
+
+    .board-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      background-color: var(--surface-base);
+      border: 1px solid var(--studio-border);
+      border-radius: var(--rounded-full);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      white-space: nowrap;
+    }
+
+    .board-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: var(--accent-gold);
+    }
+
+    .views-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 28px;
+      align-items: start;
+    }
+
+    @media (min-width: 860px) {
+      .views-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    .view-column {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background-color: rgba(255, 255, 255, 0.58);
+      border: 1px solid #E2E0DA;
+      border-radius: 18px;
+      padding: 18px 16px 24px;
+    }
+
+    .view-caption {
+      width: 100%;
+      max-width: 390px;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      margin: 0 0 10px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--studio-muted);
+    }
+
+    .view-caption-tag {
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      text-transform: none;
+      color: var(--accent-gold);
+    }
+
+    /* ==========================================================================
+       MOBILE DEVICE SHELL (390px responsive mobile-first checkout)
+       ========================================================================== */
+    .phone-frame {
+      width: 390px;
+      max-width: 100%;
+      background-color: var(--surface-base);
+      color: var(--ink-primary);
+      border-radius: 28px;
+      border: 6px solid #262523;
+      box-shadow: 0 16px 36px rgba(24, 24, 27, 0.10), 0 2px 6px rgba(24, 24, 27, 0.05);
+      overflow: hidden;
+    }
+
+    .phone-statusbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 24px;
+      padding: 0 16px;
+      background-color: var(--surface-base);
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .phone-notch {
+      width: 66px;
+      height: 12px;
+      background-color: #262523;
+      border-radius: var(--rounded-full);
+    }
+
+    /* ==========================================================================
+       TUNNEL CHECKOUT — HEADER MINIMAL & INDICATEUR 3 ÉTAPES
+       ========================================================================== */
+    .checkout-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 50px;
+      padding: 0 14px;
+      background-color: var(--surface-base);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      min-height: 44px;
+      padding: 0 4px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      text-decoration: none;
+    }
+
+    .brand-wordmark {
+      font-family: var(--font-serif);
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--ink-primary);
+      line-height: 1;
+    }
+
+    .secure-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+    }
+
+    .stepper {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      padding: 10px 14px;
+      background-color: var(--surface-card);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .step-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      white-space: nowrap;
+    }
+
+    .step-dot {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 19px;
+      height: 19px;
+      border-radius: var(--rounded-full);
+      font-size: 10.5px;
+      font-weight: 700;
+      border: 1px solid var(--border-hairline);
+      background-color: var(--surface-base);
+      color: var(--ink-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .step-item--done {
+      color: var(--ink-primary);
+    }
+
+    .step-item--done .step-dot {
+      background-color: var(--surface-base);
+      border-color: var(--accent-gold);
+      color: var(--accent-gold);
+    }
+
+    .step-item--active {
+      color: var(--ink-primary);
+      font-weight: 700;
+    }
+
+    .step-item--active .step-dot {
+      background-color: var(--accent-gold);
+      border-color: var(--accent-gold);
+      color: var(--accent-gold-ink);
+    }
+
+    .step-sep {
+      color: #A1A1AA;
+      font-size: 11px;
+      user-select: none;
+    }
+
+    /* Corps du tunnel */
+    .checkout-body {
+      padding: 14px 14px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Rappel adresse saisie à l'étape 1 */
+    .address-recap {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      background-color: var(--surface-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-lg);
+      font-size: 12px;
+    }
+
+    .address-recap-label {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ink-secondary);
+      margin-bottom: 2px;
+    }
+
+    .address-recap-val {
+      color: var(--ink-primary);
+      font-weight: 500;
+      line-height: 1.35;
+    }
+
+    .link-edit {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent-gold);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      white-space: nowrap;
+      padding: 2px 0;
+    }
+
+    .section-heading {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: 19px;
+      font-weight: 600;
+      line-height: 1.2;
+      color: var(--ink-primary);
+    }
+
+    .section-sub {
+      margin: 3px 0 0;
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+      line-height: 1.4;
+    }
+
+    /* ==========================================================================
+       SELECTEUR-LIVRAISON (Cartes RadioGroup shadcn + DESIGN.md)
+       ========================================================================== */
+    .delivery-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .delivery-card {
+      display: block;
+      padding: 12px 13px;
+      background-color: var(--surface-base);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-lg);
+      box-shadow: 0 1px 2px rgba(24, 24, 27, 0.04);
+      transition: border-color 200ms ease-out, background-color 200ms ease-out;
+    }
+
+    .delivery-card--selected {
+      background-color: var(--surface-card);
+      border: 1.5px solid var(--accent-gold);
+    }
+
+    .delivery-card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .delivery-radio-wrap {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .radio-circle {
+      margin-top: 2px;
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+      border-radius: var(--rounded-full);
+      border: 1.5px solid #A1A1AA;
+      background-color: var(--surface-base);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .delivery-card--selected .radio-circle {
+      border-color: var(--accent-gold);
+    }
+
+    .radio-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: var(--rounded-full);
+      background-color: var(--accent-gold);
+    }
+
+    .delivery-title {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      line-height: 1.3;
+    }
+
+    .delivery-meta {
+      margin: 3px 0 0;
+      font-size: 12px;
+      color: var(--ink-secondary);
+      line-height: 1.4;
+    }
+
+    .delivery-price {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .delivery-price--free {
+      color: var(--status-preorder);
+    }
+
+    .pickup-box {
+      margin-top: 8px;
+      margin-left: 27px;
+      padding: 8px 10px;
+      background-color: var(--surface-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-md);
+      font-size: 11.5px;
+      line-height: 1.4;
+      color: var(--ink-secondary);
+    }
+
+    .pickup-box strong {
+      color: var(--ink-primary);
+      font-weight: 600;
+    }
+
+    .customs-notice {
+      margin-top: 9px;
+      margin-left: 27px;
+      padding: 9px 10px;
+      background-color: var(--status-preorder-bg);
+      border: 1px solid #EAD7A8;
+      border-radius: var(--rounded-md);
+      font-size: 11.5px;
+      line-height: 1.42;
+      color: var(--status-preorder);
+      display: flex;
+      gap: 7px;
+      align-items: flex-start;
+    }
+
+    .customs-notice strong {
+      font-weight: 700;
+    }
+
+    .delivery-pill-alt {
+      display: inline-block;
+      margin-top: 4px;
+      padding: 2px 7px;
+      border-radius: var(--rounded-sm);
+      background-color: var(--status-unavail-bg);
+      color: var(--status-unavail);
+      font-size: 10.5px;
+      font-weight: 600;
+    }
+
+    /* ==========================================================================
+       RÉCAPITULATIF COMMANDE (surface-card #FAF9F7)
+       ========================================================================== */
+    .summary-card {
+      padding: 12px 13px;
+      background-color: var(--surface-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-lg);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .summary-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .summary-count {
+      padding: 2px 8px;
+      border-radius: var(--rounded-full);
+      background-color: var(--blush-soft);
+      color: var(--blush-ink);
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .summary-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .item-thumb {
+      width: 48px;
+      height: 58px;
+      flex-shrink: 0;
+      border-radius: var(--rounded-md);
+      background-color: var(--surface-base);
+      border: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .item-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .item-title {
+      margin: 0 0 2px;
+      font-family: var(--font-serif);
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      line-height: 1.25;
+    }
+
+    .item-meta {
+      margin: 0;
+      font-size: 11.5px;
+      color: var(--ink-secondary);
+    }
+
+    .item-price {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .preorder-banner {
+      padding: 8px 10px;
+      background-color: var(--status-preorder-bg);
+      color: var(--status-preorder);
+      border-radius: var(--rounded-md);
+      font-size: 11.5px;
+      font-weight: 600;
+      line-height: 1.38;
+    }
+
+    .summary-lines {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 12.5px;
+    }
+
+    .summary-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      color: var(--ink-secondary);
+    }
+
+    .summary-row--total {
+      margin-top: 4px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border-hairline);
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .tax-legal-note {
+      margin: 0;
+      font-size: 11px;
+      color: var(--ink-secondary);
+      text-align: right;
+    }
+
+    /* ==========================================================================
+       MODULE-PAIEMENT-CB (Étape 3 : TTL calme, iframe/SDK PSP, CGV, CTA)
+       ========================================================================== */
+    .ttl-notice {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      padding: 10px 12px;
+      background-color: var(--status-preorder-bg);
+      border: 1px solid #EAD7A8;
+      border-radius: var(--rounded-lg);
+      color: var(--status-preorder);
+      font-size: 12px;
+      line-height: 1.42;
+    }
+
+    .ttl-notice strong {
+      font-weight: 700;
+    }
+
+    .ttl-pill {
+      display: inline-block;
+      margin-top: 4px;
+      padding: 2px 7px;
+      background-color: var(--surface-base);
+      border: 1px solid #E2CCA0;
+      border-radius: var(--rounded-full);
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--status-preorder);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .psp-card {
+      padding: 13px;
+      background-color: var(--surface-base);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-lg);
+      box-shadow: 0 1px 2px rgba(24, 24, 27, 0.04);
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .psp-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 9px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .psp-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .psp-brands {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .card-brand-chip {
+      padding: 2px 6px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-xs);
+      background-color: var(--surface-card);
+      font-size: 9.5px;
+      font-weight: 700;
+      color: var(--ink-secondary);
+      letter-spacing: 0.02em;
+    }
+
+    /* Champs intégrés look iframe/SDK PSP SAQ A */
+    .sdk-iframe-shell {
+      padding: 10px;
+      background-color: var(--surface-card);
+      border: 1px dashed #D1CEC7;
+      border-radius: var(--rounded-md);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .sdk-badge-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10.5px;
+      color: var(--ink-secondary);
+      font-weight: 600;
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .field-row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 9px;
+    }
+
+    .field-label {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .field-input-mock {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 40px;
+      padding: 0 11px;
+      background-color: var(--surface-base);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-md);
+      font-size: 13px;
+      color: var(--ink-primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .field-input-mock--placeholder {
+      color: #71717A;
+    }
+
+    .express-wallets {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 2px;
+      font-size: 11px;
+      color: var(--ink-secondary);
+    }
+
+    .wallet-pills {
+      display: inline-flex;
+      gap: 5px;
+    }
+
+    .wallet-pill {
+      padding: 3px 8px;
+      border-radius: var(--rounded-sm);
+      border: 1px solid var(--border-hairline);
+      background-color: var(--surface-base);
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    /* Case CGV non pré-cochée */
+    .cgv-box {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 11px;
+      min-height: 44px;
+      background-color: var(--surface-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-md);
+    }
+
+    .checkbox-ui {
+      width: 18px;
+      height: 18px;
+      margin-top: 1px;
+      flex-shrink: 0;
+      border-radius: var(--rounded-xs);
+      border: 1.5px solid #71717A;
+      background-color: var(--surface-base);
+    }
+
+    .cgv-label {
+      font-size: 12px;
+      line-height: 1.42;
+      color: var(--ink-primary);
+    }
+
+    .cgv-link {
+      color: var(--accent-gold);
+      font-weight: 600;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
+    /* CTA Principal #7E5E16 */
+    .btn-primary-gold {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      width: 100%;
+      min-height: 46px;
+      padding: 12px 18px;
+      background-color: var(--accent-gold);
+      color: var(--accent-gold-ink);
+      border: none;
+      border-radius: var(--rounded-full);
+      font-size: 13.5px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+    }
+
+    .trust-footnote {
+      margin: 0;
+      text-align: center;
+      font-size: 11px;
+      color: var(--ink-secondary);
+      line-height: 1.4;
+    }
+
+    /* ==========================================================================
+       COMPACT ERROR STATE VARIANTS (CGV non cochée + Échec/expiration 3DS2)
+       ========================================================================== */
+    .variants-stack {
+      width: 390px;
+      max-width: 100%;
+      margin-top: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .variants-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 4px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--studio-muted);
+    }
+
+    .variant-card {
+      background-color: var(--surface-base);
+      border: 1px solid var(--border-hairline);
+      border-radius: 16px;
+      padding: 13px 14px;
+      box-shadow: 0 4px 12px rgba(24, 24, 27, 0.05);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .variant-kicker {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--destructive-ink);
+    }
+
+    .cgv-box--error {
+      background-color: var(--destructive-bg);
+      border: 1.5px solid var(--destructive-border);
+      outline: 2px solid rgba(220, 38, 38, 0.22);
+      outline-offset: 1px;
+    }
+
+    .checkbox-ui--error {
+      border-color: var(--destructive-border);
+    }
+
+    .error-inline-msg {
+      margin: 0;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--destructive);
+      line-height: 1.38;
+    }
+
+    .alert-3ds-error {
+      padding: 11px 12px;
+      background-color: var(--destructive-bg);
+      border: 1px solid #FECACA;
+      border-radius: var(--rounded-lg);
+      color: var(--destructive-ink);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .alert-3ds-title {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .alert-3ds-desc {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.42;
+      color: var(--ink-primary);
+    }
+
+    .btn-retry-outline {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 16px;
+      background-color: var(--accent-gold);
+      color: var(--accent-gold-ink);
+      border: none;
+      border-radius: var(--rounded-full);
+      font-size: 13px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="board">
+    <header class="board-header">
+      <div>
+        <p class="board-kicker">Écran clé 3 · DESIGN.md &amp; EXPERIENCE.md</p>
+        <h1 class="board-title">Tunnel checkout (3 étapes) — Livraison &amp; Paiement CB</h1>
+        <p class="board-subtitle">
+          Parcours invité sans compte obligatoire : sélection du retrait Toulouse ou expédition La Réunion avec mention douanière, puis règlement PSP intégré (SAQ A, 3DS2) sous verrouillage TTL calme de 10 minutes.
+        </p>
+      </div>
+      <div class="board-meta">
+        <span class="board-dot" aria-hidden="true"></span>
+        <span>Galerie Épure &amp; Or Brossé · WCAG 2.2 AA</span>
+      </div>
+    </header>
+
+    <div class="views-grid">
+      <!-- ==================================================================
+           VUE A : ÉTAPE 2 — SELECTEUR-LIVRAISON
+           ================================================================== -->
+      <section class="view-column" aria-label="Vue A : Étape 2 — Sélecteur de livraison">
+        <p class="view-caption">
+          <span>(A) Étape 2 · selecteur-livraison</span>
+          <span class="view-caption-tag">La Réunion sélectionnée</span>
+        </p>
+
+        <div class="phone-frame" role="region" aria-label="Tunnel checkout mobile — Étape 2 Livraison">
+          <div class="phone-statusbar">
+            <span class="tabular">12:14</span>
+            <span class="phone-notch" aria-hidden="true"></span>
+            <span class="tabular">5G · 94%</span>
+          </div>
+
+          <header class="checkout-header">
+            <a class="back-link" href="#panier">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M10 12.5L5.5 8 10 3.5" />
+              </svg>
+              <span>Panier</span>
+            </a>
+            <span class="brand-wordmark">chlorophyll</span>
+            <span class="secure-pill">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
+                <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+              </svg>
+              <span>Sécurisé</span>
+            </span>
+          </header>
+
+          <nav class="stepper" aria-label="Progression du paiement">
+            <span class="step-item step-item--done">
+              <span class="step-dot" aria-hidden="true">✓</span>
+              <span>1. Coordonnées</span>
+            </span>
+            <span class="step-sep" aria-hidden="true">→</span>
+            <span class="step-item step-item--active" aria-current="step">
+              <span class="step-dot">2</span>
+              <span>2. Livraison</span>
+            </span>
+            <span class="step-sep" aria-hidden="true">→</span>
+            <span class="step-item">
+              <span class="step-dot">3</span>
+              <span>3. Paiement</span>
+            </span>
+          </nav>
+
+          <main class="checkout-body">
+            <!-- Rappel coordonnées invité -->
+            <div class="address-recap">
+              <div>
+                <div class="address-recap-label">Coordonnées (mode invité)</div>
+                <div class="address-recap-val">
+                  Inès Morel · ines.morel@exemple.fr<br />
+                  14 rue de Paris, 97400 Saint-Denis · La Réunion
+                </div>
+              </div>
+              <a class="link-edit" href="#etape-1">Modifier</a>
+            </div>
+
+            <div>
+              <h2 class="section-heading">Mode de livraison ou retrait</h2>
+              <p class="section-sub">
+                Tarifs calculés selon la destination, le poids (420 g) et le format cartonné.
+              </p>
+            </div>
+
+            <!-- selecteur-livraison -->
+            <div class="delivery-list" role="radiogroup" aria-label="Options de livraison et retrait">
+              <!-- Option 1 : Retrait atelier Toulouse -->
+              <label class="delivery-card">
+                <div class="delivery-card-top">
+                  <div class="delivery-radio-wrap">
+                    <span class="radio-circle" aria-hidden="true"></span>
+                    <div>
+                      <p class="delivery-title">Retrait à l'atelier (Toulouse) — Offert</p>
+                      <p class="delivery-meta">Disponible dès préparation · Email « Prête au retrait »</p>
+                    </div>
+                  </div>
+                  <span class="delivery-price delivery-price--free">0,00 €</span>
+                </div>
+                <div class="pickup-box">
+                  <strong>Consignes de retrait :</strong> 18 rue des Filatiers, 31000 Toulouse. Remise en main propre sans créneau horaire à réserver ; votre numéro de commande suffit.
+                </div>
+              </label>
+
+              <!-- Option 2 : France métropolitaine -->
+              <label class="delivery-card">
+                <div class="delivery-card-top">
+                  <div class="delivery-radio-wrap">
+                    <span class="radio-circle" aria-hidden="true"></span>
+                    <div>
+                      <p class="delivery-title">France métropolitaine — Colissimo suivi</p>
+                      <p class="delivery-meta">Livraison à domicile · 2 à 3 jours ouvrés après expédition</p>
+                      <span class="delivery-pill-alt">Disponible si adresse en métropole</span>
+                    </div>
+                  </div>
+                  <span class="delivery-price">5,90 €</span>
+                </div>
+              </label>
+
+              <!-- Option 3 : La Réunion (DROM) SÉLECTIONNÉE -->
+              <label class="delivery-card delivery-card--selected">
+                <div class="delivery-card-top">
+                  <div class="delivery-radio-wrap">
+                    <span class="radio-circle" aria-hidden="true">
+                      <span class="radio-dot"></span>
+                    </span>
+                    <div>
+                      <p class="delivery-title">La Réunion (DROM) — Colissimo Outre-mer</p>
+                      <p class="delivery-meta">Acheminement aérien suivi · 6 à 9 jours ouvrés</p>
+                    </div>
+                  </div>
+                  <span class="delivery-price">12,90 €</span>
+                </div>
+                <div class="customs-notice" role="note">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" style="flex-shrink:0;margin-top:1px;" aria-hidden="true">
+                    <circle cx="8" cy="8" r="6.5" />
+                    <line x1="8" y1="5" x2="8" y2="8.5" stroke-linecap="round" />
+                    <circle cx="8" cy="11.2" r="0.6" fill="currentColor" />
+                  </svg>
+                  <span>
+                    <strong>Information douane :</strong> Pour La Réunion et l'international, des droits de douane ou d'octroi de mer peuvent s'appliquer à l'arrivée.
+                  </span>
+                </div>
+              </label>
+            </div>
+
+            <!-- Récapitulatif commande -->
+            <section class="summary-card" aria-label="Récapitulatif de la commande">
+              <div class="summary-head">
+                <span>Récapitulatif de votre commande</span>
+                <span class="summary-count tabular">1 article</span>
+              </div>
+
+              <div class="summary-item">
+                <div class="item-thumb" aria-hidden="true">
+                  <svg width="26" height="36" viewBox="0 0 26 36" fill="none">
+                    <rect x="3" y="2" width="20" height="32" rx="2.5" fill="#FAF3E1" stroke="#C5A049" stroke-width="1.2" />
+                    <line x1="7.5" y1="2" x2="7.5" y2="34" stroke="#E4E2DD" />
+                    <text x="15" y="19" text-anchor="middle" font-family="Georgia, serif" font-size="6.5" font-weight="700" fill="#6E4F0E">2027</text>
+                  </svg>
+                </div>
+                <div class="item-info">
+                  <p class="item-title">Agenda 2027 — L'Essentiel</p>
+                  <p class="item-meta">Quantité : 1 · Édition lin doré (420 g)</p>
+                </div>
+                <span class="item-price">29,00 €</span>
+              </div>
+
+              <div class="preorder-banner">
+                Précommande · Expédition estimée à partir de mi-décembre (encaissement immédiat, statut dédié).
+              </div>
+
+              <div class="summary-lines">
+                <div class="summary-row">
+                  <span>Sous-total articles</span>
+                  <span class="tabular">29,00 €</span>
+                </div>
+                <div class="summary-row">
+                  <span>Livraison (La Réunion — Colissimo Outre-mer)</span>
+                  <span class="tabular">12,90 €</span>
+                </div>
+                <div class="summary-row summary-row--total">
+                  <span>Total à payer</span>
+                  <span class="tabular">41,90 €</span>
+                </div>
+                <p class="tax-legal-note">TVA non applicable, art. 293 B du CGI</p>
+              </div>
+            </section>
+
+            <button class="btn-primary-gold" type="button">
+              <span>Continuer vers le paiement</span>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 3.5L10.5 8 6 12.5" />
+              </svg>
+            </button>
+          </main>
+        </div>
+      </section>
+
+      <!-- ==================================================================
+           VUE B : ÉTAPE 3 — MODULE-PAIEMENT-CB + VARIANTES D'ERREUR
+           ================================================================== -->
+      <section class="view-column" aria-label="Vue B : Étape 3 — Module paiement CB et états d'erreur">
+        <p class="view-caption">
+          <span>(B) Étape 3 · module-paiement-cb</span>
+          <span class="view-caption-tag">TTL 10 min · PSP SAQ A</span>
+        </p>
+
+        <div class="phone-frame" role="region" aria-label="Tunnel checkout mobile — Étape 3 Paiement par carte">
+          <div class="phone-statusbar">
+            <span class="tabular">12:15</span>
+            <span class="phone-notch" aria-hidden="true"></span>
+            <span class="tabular">5G · 94%</span>
+          </div>
+
+          <header class="checkout-header">
+            <a class="back-link" href="#etape-2">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M10 12.5L5.5 8 10 3.5" />
+              </svg>
+              <span>Livraison</span>
+            </a>
+            <span class="brand-wordmark">chlorophyll</span>
+            <span class="secure-pill">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
+                <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+              </svg>
+              <span>Sécurisé</span>
+            </span>
+          </header>
+
+          <nav class="stepper" aria-label="Progression du paiement">
+            <span class="step-item step-item--done">
+              <span class="step-dot" aria-hidden="true">✓</span>
+              <span>1. Coordonnées</span>
+            </span>
+            <span class="step-sep" aria-hidden="true">→</span>
+            <span class="step-item step-item--done">
+              <span class="step-dot" aria-hidden="true">✓</span>
+              <span>2. Livraison</span>
+            </span>
+            <span class="step-sep" aria-hidden="true">→</span>
+            <span class="step-item step-item--active" aria-current="step">
+              <span class="step-dot">3</span>
+              <span>3. Paiement</span>
+            </span>
+          </nav>
+
+          <main class="checkout-body">
+            <!-- Rappel synthétique montant & précommande -->
+            <div class="address-recap">
+              <div>
+                <div class="address-recap-label">Votre commande · Précommande mi-décembre</div>
+                <div class="address-recap-val">
+                  1× Agenda 2027 — L'Essentiel + Colissimo Outre-mer (974)
+                </div>
+                <div style="font-size:11px;color:var(--ink-secondary);margin-top:2px;">
+                  TVA non applicable, art. 293 B du CGI
+                </div>
+              </div>
+              <span class="delivery-price">41,90 €</span>
+            </div>
+
+            <!-- Mention calme réservation temporaire TTL 10 min -->
+            <div class="ttl-notice" role="status" aria-live="polite">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" style="flex-shrink:0;margin-top:2px;" aria-hidden="true">
+                <circle cx="8" cy="8.5" r="5.5" />
+                <path d="M8 5.5v3l2 1.2" stroke-linecap="round" />
+                <path d="M6.2 1.8h3.6" stroke-linecap="round" />
+              </svg>
+              <div>
+                <strong>Vos articles sont réservés pendant 10 minutes le temps du paiement.</strong>
+                <div>Si le règlement n'aboutit pas, la réservation est automatiquement libérée sans aucun débit.</div>
+                <span class="ttl-pill">Verrouillage actif · 09:48</span>
+              </div>
+            </div>
+
+            <div>
+              <h2 class="section-heading">Règlement par carte bancaire</h2>
+              <p class="section-sub">
+                Paiement en euro (€) intégré sans quitter la boutique · Authentification forte 3DS2.
+              </p>
+            </div>
+
+            <!-- Conteneur PSP SAQ A (look iframe / SDK intégré) -->
+            <section class="psp-card" aria-label="Champs carte bancaire sécurisés PSP">
+              <div class="psp-top">
+                <span class="psp-title-wrap">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                    <rect x="1.5" y="3.5" width="13" height="9" rx="1.5" />
+                    <line x1="1.5" y1="6.5" x2="14.5" y2="6.5" />
+                  </svg>
+                  <span>Carte bancaire</span>
+                </span>
+                <div class="psp-brands" aria-label="Cartes acceptées">
+                  <span class="card-brand-chip">VISA</span>
+                  <span class="card-brand-chip">Mastercard</span>
+                  <span class="card-brand-chip">3DS2</span>
+                </div>
+              </div>
+
+              <div class="sdk-iframe-shell">
+                <div class="sdk-badge-row">
+                  <span>Module chiffré PSP (iframe SAQ A)</span>
+                  <span>PCI-DSS Niv. 1</span>
+                </div>
+
+                <div class="field-group">
+                  <label class="field-label" for="card-num">Numéro de carte</label>
+                  <div class="field-input-mock" id="card-num">
+                    <span>4532 •••• •••• 8910</span>
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#52525B" stroke-width="1.5" aria-hidden="true">
+                      <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
+                      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+                    </svg>
+                  </div>
+                </div>
+
+                <div class="field-row-2">
+                  <div class="field-group">
+                    <label class="field-label" for="card-exp">Expiration</label>
+                    <div class="field-input-mock" id="card-exp">
+                      <span>09 / 29</span>
+                    </div>
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label" for="card-cvc">Code CVC</label>
+                    <div class="field-input-mock" id="card-cvc">
+                      <span>•••</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="field-group">
+                  <label class="field-label" for="card-holder">Titulaire de la carte</label>
+                  <div class="field-input-mock" id="card-holder">
+                    <span>Inès Morel</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="express-wallets">
+                <span>Portefeuilles côté PSP :</span>
+                <div class="wallet-pills">
+                  <span class="wallet-pill">Apple Pay</span>
+                  <span class="wallet-pill">Google Pay</span>
+                </div>
+              </div>
+            </section>
+
+            <!-- Case CGV NON PRÉ-COCHÉE obligatoire -->
+            <label class="cgv-box">
+              <span class="checkbox-ui" role="checkbox" aria-checked="false" aria-label="Accepter les Conditions Générales de Vente"></span>
+              <span class="cgv-label">
+                J'ai lu et j'accepte les <a class="cgv-link" href="/cgv">Conditions Générales de Vente (/cgv)</a>, notamment les modalités de précommande et de livraison.
+              </span>
+            </label>
+
+            <button class="btn-primary-gold" type="button">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
+                <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+              </svg>
+              <span>Payer 41,90 € par carte</span>
+            </button>
+
+            <p class="trust-footnote">
+              Votre facture PDF (art. 293 B du CGI) et votre lien de suivi invité vous seront envoyés par email dès validation.
+            </p>
+          </main>
+        </div>
+
+        <!-- ================================================================
+             VARIANTES COMPACTES D'ÉTATS D'ERREUR / REPRISE (État critique UX)
+             ================================================================ -->
+        <div class="variants-stack" aria-label="Variantes compactes d'états d'erreur à l'étape 3">
+          <div class="variants-header">
+            <span>Variantes d'erreur · Étape 3</span>
+            <span>Blocage CGV &amp; Reprise 3DS2</span>
+          </div>
+
+          <!-- Variante 1 : Case CGV non cochée -->
+          <div class="variant-card" role="alert">
+            <span class="variant-kicker">État erreur 1 · Case CGV non cochée</span>
+            <label class="cgv-box cgv-box--error">
+              <span class="checkbox-ui checkbox-ui--error" role="checkbox" aria-checked="false" aria-invalid="true"></span>
+              <span class="cgv-label">
+                J'ai lu et j'accepte les <a class="cgv-link" href="/cgv">Conditions Générales de Vente (/cgv)</a>.
+              </span>
+            </label>
+            <p class="error-inline-msg">
+              Veuillez accepter nos Conditions Générales de Vente pour accéder au paiement. (Appel PSP bloqué tant que la case reste décochée.)
+            </p>
+          </div>
+
+          <!-- Variante 2 : Échec / expiration 3DS2 + message de reprise calme -->
+          <div class="variant-card" role="alert">
+            <span class="variant-kicker">État erreur 2 · Échec / expiration 3DS2</span>
+            <div class="alert-3ds-error">
+              <p class="alert-3ds-title">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.5" />
+                  <line x1="8" y1="4.8" x2="8" y2="8.6" stroke-linecap="round" />
+                  <circle cx="8" cy="11.2" r="0.65" fill="currentColor" />
+                </svg>
+                <span>Paiement interrompu — aucun montant débité</span>
+              </p>
+              <p class="alert-3ds-desc">
+                L'authentification 3D Secure a expiré. Vos articles ont été remis en disponibilité immédiate et un email contenant un lien de reprise vient de vous être envoyé.
+              </p>
+            </div>
+            <button class="btn-retry-outline" type="button">Retenter le paiement (41,90 €)</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</body>
+</html>

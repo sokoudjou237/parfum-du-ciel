@@ -1,0 +1,1036 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Directions Couleurs — Boutique Agendas &amp; Calendriers 2027 (Mode Clair)</title>
+  <style>
+    /* ==========================================================================
+       GLOBAL PRESENTATION SHELL (Neutral studio canvas — Light Mode Only)
+       System font stack only; zero external requests, zero JavaScript.
+       ========================================================================== */
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      margin: 0;
+      padding: 28px 20px 56px;
+      background-color: #F2F1EE;
+      color: #1A1918;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      line-height: 1.45;
+    }
+
+    .board-shell {
+      max-width: 1580px;
+      margin: 0 auto;
+    }
+
+    .board-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 12px 24px;
+      padding-bottom: 20px;
+      margin-bottom: 24px;
+      border-bottom: 1px solid #DFDDD7;
+    }
+
+    .board-kicker {
+      margin: 0 0 6px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #5C5852;
+    }
+
+    .board-title {
+      margin: 0;
+      font-size: clamp(22px, 2.5vw, 30px);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #161514;
+    }
+
+    .board-subtitle {
+      margin: 6px 0 0;
+      font-size: 14px;
+      color: #4E4A45;
+      max-width: 72ch;
+    }
+
+    .board-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      background-color: #FFFFFF;
+      border: 1px solid #DCDAD3;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #2E2C29;
+      white-space: nowrap;
+    }
+
+    .board-meta-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #D9B15F 0%, #8A6721 100%);
+      display: inline-block;
+    }
+
+    /* Responsive side-by-side grid: 1 col mobile, 2 cols desktop, 4 cols ultra-wide */
+    .themes-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 22px;
+    }
+
+    @media (min-width: 880px) {
+      .themes-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (min-width: 1520px) {
+      .themes-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+    }
+
+    /* ==========================================================================
+       VARIATION 1: GALERIE ÉPURE & OR BROSSÉ
+       Register: Crisp pure white editorial gallery, architectural calm.
+       Concrete Hex Tokens & WCAG AA Contrast Verification:
+         --surface-base:    #FFFFFF (Pure white gallery wall)
+         --surface-card:    #FAF9F7 (Soft alabaster plinth for product elevation)
+         --ink-primary:     #18181B (Deep charcoal; 17.72:1 on base, 16.84:1 on card)
+         --ink-secondary:   #52525B (Muted slate; 7.35:1 on card — WCAG AAA)
+         --accent-gold:     #7E5E16 (Brushed dark-gold primary CTA fill; #FFFFFF text = 6.00:1 WCAG AA+)
+         --accent-foil:     #C5A049 (Decorative 1px brushed-gold foil rule / motif only)
+         --blush-soft:      #FBF0F2 (Ultra-subtle powder-pink pill; #6B3541 ink = 8.53:1 WCAG AAA)
+         --border-hairline: #E4E2DD (Fine mineral gallery rule)
+         --status-preorder: #6E4F0E (Deep brushed gold badge ink on #FAF3E1 tint = 6.81:1 WCAG AA+)
+         --unavail-bg:      #F1F0EE / --unavail-ink: #52525B (6.79:1 WCAG AA+)
+       ========================================================================== */
+    .theme-galerie {
+      --surface-base: #FFFFFF;
+      --surface-card: #FAF9F7;
+      --ink-primary: #18181B;
+      --ink-secondary: #52525B;
+      --accent-gold: #7E5E16;
+      --accent-gold-ink: #FFFFFF;
+      --accent-foil: #C5A049;
+      --blush-soft: #FBF0F2;
+      --blush-ink: #6B3541;
+      --border-hairline: #E4E2DD;
+      --status-preorder: #6E4F0E;
+      --status-preorder-bg: #FAF3E1;
+      --unavail-bg: #F1F0EE;
+      --unavail-ink: #52525B;
+      --radius-card: 4px;
+      --radius-btn: 3px;
+      --card-shadow: 0 1px 2px rgba(24, 24, 27, 0.04);
+      --cover-bg: #FFFFFF;
+      --cover-ribbon: #E8BFC7;
+    }
+
+    /* ==========================================================================
+       VARIATION 2: PAPETERIE IVOIRE & CHAMPAGNE
+       Register: Tactile warm art paper, espresso ink, antique bronze-gold.
+       Concrete Hex Tokens & WCAG AA Contrast Verification:
+         --surface-base:    #FCF9F2 (Warm ivory art-paper ground)
+         --surface-card:    #F5EFE4 (Laid champagne-cream card surface)
+         --ink-primary:     #2B2118 (Deep espresso-taupe ink; 14.98:1 on base, 13.76:1 on card)
+         --ink-secondary:   #5D4E42 (Warm taupe-umber; 6.97:1 on card — WCAG AA+)
+         --accent-gold:     #7D5A20 (Antique bronze-gold CTA fill; #FCF9F2 text = 5.95:1 WCAG AA+)
+         --accent-foil:     #B8924A (Warm antique foil accent for hairline rule & illustration)
+         --blush-soft:      #F6E5E2 (Warm blush-peony soft card/pill; #5E302C ink = 8.90:1 WCAG AAA)
+         --border-hairline: #E2D6C5 (Warm linen divider)
+         --status-preorder: #634412 (Deep antique bronze ink on #EFE4CA tint = 7.02:1 WCAG AAA)
+         --unavail-bg:      #EAE2D5 / --unavail-ink: #5A4B3E (6.51:1 WCAG AA+)
+       ========================================================================== */
+    .theme-ivoire {
+      --surface-base: #FCF9F2;
+      --surface-card: #F5EFE4;
+      --ink-primary: #2B2118;
+      --ink-secondary: #5D4E42;
+      --accent-gold: #7D5A20;
+      --accent-gold-ink: #FCF9F2;
+      --accent-foil: #B8924A;
+      --blush-soft: #F6E5E2;
+      --blush-ink: #5E302C;
+      --border-hairline: #E2D6C5;
+      --status-preorder: #634412;
+      --status-preorder-bg: #EFE4CA;
+      --unavail-bg: #EAE2D5;
+      --unavail-ink: #5A4B3E;
+      --radius-card: 10px;
+      --radius-btn: 7px;
+      --card-shadow: 0 2px 8px rgba(43, 33, 24, 0.05);
+      --cover-bg: #FCF9F2;
+      --cover-ribbon: #DDA8A2;
+    }
+
+    /* ==========================================================================
+       VARIATION 3: ATELIER INSTAGRAM LUMINEUX
+       Register: Bright snow-white storefront, radiant amber-gold CTA with dark ink, airy petal blush.
+       Concrete Hex Tokens & WCAG AA Contrast Verification:
+         --surface-base:    #FCFCFD (Crisp bright snow-white canvas)
+         --surface-card:    #FFFFFF (Pure luminous feed card elevated by subtle drop shadow)
+         --ink-primary:     #171717 (Crisp neutral carbon ink; 17.49:1 on base, 17.93:1 on card)
+         --ink-secondary:   #525252 (Clean neutral mid-gray; 7.81:1 on card — WCAG AAA)
+         --accent-gold:     #E6B344 (Luminous warm amber-gold CTA fill; #1A1408 dark ink = 9.50:1 WCAG AAA!)
+         --accent-foil:     #D49C27 (Warm radiant gold hairline accent)
+         --blush-soft:      #FCEBF0 (Fresh airy petal-blush highlight; #732C45 ink = 8.40:1 WCAG AAA)
+         --border-hairline: #EAECEF (Clean social-vitrine separator)
+         --status-preorder: #754A00 (Rich amber-gold badge ink on #FFF3D1 tint = 6.94:1 WCAG AA+)
+         --unavail-bg:      #F3F4F6 / --unavail-ink: #4B5563 (6.87:1 WCAG AA+)
+       ========================================================================== */
+    .theme-instagram {
+      --surface-base: #FCFCFD;
+      --surface-card: #FFFFFF;
+      --ink-primary: #171717;
+      --ink-secondary: #525252;
+      --accent-gold: #E6B344;
+      --accent-gold-ink: #1A1408;
+      --accent-foil: #D49C27;
+      --blush-soft: #FCEBF0;
+      --blush-ink: #732C45;
+      --border-hairline: #EAECEF;
+      --status-preorder: #754A00;
+      --status-preorder-bg: #FFF3D1;
+      --unavail-bg: #F3F4F6;
+      --unavail-ink: #4B5563;
+      --radius-card: 16px;
+      --radius-btn: 999px;
+      --card-shadow: 0 8px 24px rgba(23, 23, 23, 0.06);
+      --cover-bg: #FFFDF9;
+      --cover-ribbon: #F1B2C3;
+    }
+
+    /* ==========================================================================
+       VARIATION 4: NACRE & LAITON COUTURE
+       Register: Pearlescent off-white, plum-charcoal ink, satin dark brass, dusty rose-poudré.
+       Concrete Hex Tokens & WCAG AA Contrast Verification:
+         --surface-base:    #FBF9FA (Pearlescent off-white silk ground)
+         --surface-card:    #F3EEF1 (Subtle pearlescent-plum satin card)
+         --ink-primary:     #281D24 (Deep plum-charcoal ink; 15.51:1 on base, 14.18:1 on card)
+         --ink-secondary:   #5B4B55 (Smoked plum-taupe; 7.09:1 on card — WCAG AAA)
+         --accent-gold:     #725423 (Satin dark brass CTA fill; #FBF9FA text = 6.66:1 WCAG AA+)
+         --accent-foil:     #B29258 (Satin couture brass linework)
+         --blush-soft:      #EEDDE1 (Muted dusty rose-poudré container; #43212C ink = 10.76:1 WCAG AAA)
+         --border-hairline: #DFD4D9 (Silk rose-ash border)
+         --status-preorder: #5E4214 (Deep satin brass badge ink on #F3EADB tint = 7.77:1 WCAG AAA)
+         --unavail-bg:      #E9E3E7 / --unavail-ink: #52434D (7.32:1 WCAG AAA)
+       ========================================================================== */
+    .theme-nacre {
+      --surface-base: #FBF9FA;
+      --surface-card: #F3EEF1;
+      --ink-primary: #281D24;
+      --ink-secondary: #5B4B55;
+      --accent-gold: #725423;
+      --accent-gold-ink: #FBF9FA;
+      --accent-foil: #B29258;
+      --blush-soft: #EEDDE1;
+      --blush-ink: #43212C;
+      --border-hairline: #DFD4D9;
+      --status-preorder: #5E4214;
+      --status-preorder-bg: #F3EADB;
+      --unavail-bg: #E9E3E7;
+      --unavail-ink: #52434D;
+      --radius-card: 8px;
+      --radius-btn: 5px;
+      --card-shadow: 0 3px 12px rgba(40, 29, 36, 0.05);
+      --cover-bg: #FBF9FA;
+      --cover-ribbon: #CCA2AD;
+    }
+
+    /* ==========================================================================
+       SHARED THEME PANEL STRUCTURE
+       ========================================================================== */
+    .theme-panel {
+      background-color: var(--surface-base);
+      color: var(--ink-primary);
+      border: 1px solid var(--border-hairline);
+      border-radius: 14px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
+    }
+
+    .theme-header {
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .theme-index-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+
+    .theme-index {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-secondary);
+    }
+
+    .theme-contrast-pill {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background-color: var(--blush-soft);
+      color: var(--blush-ink);
+      border: 1px solid var(--border-hairline);
+    }
+
+    .theme-name {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--ink-primary);
+    }
+
+    .theme-register {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--ink-secondary);
+    }
+
+    /* Semantic Token Chips */
+    .tokens-block-label {
+      margin: 0 0 8px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--ink-secondary);
+    }
+
+    .token-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+    }
+
+    .token-chip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      background-color: var(--surface-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: 7px;
+      min-width: 0;
+    }
+
+    .token-swatch {
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      flex-shrink: 0;
+      border: 1px solid rgba(0, 0, 0, 0.14);
+    }
+
+    .token-info {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      line-height: 1.2;
+    }
+
+    .token-name {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .token-hex {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10px;
+      color: var(--ink-secondary);
+    }
+
+    /* ==========================================================================
+       REALISTIC FRENCH BOUTIQUE UI SNIPPET
+       ========================================================================== */
+    .ui-stage {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px;
+      background-color: var(--surface-base);
+      border: 1px solid var(--border-hairline);
+      border-radius: 12px;
+    }
+
+    .vitrine-topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .vitrine-brand {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--ink-primary);
+    }
+
+    .pickup-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background-color: var(--blush-soft);
+      color: var(--blush-ink);
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .pickup-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background-color: var(--blush-ink);
+      display: inline-block;
+    }
+
+    /* Primary Product Card */
+    .product-card {
+      background-color: var(--surface-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-card);
+      box-shadow: var(--card-shadow);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .product-visual {
+      position: relative;
+      padding: 16px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(160deg, var(--surface-base) 0%, var(--blush-soft) 100%);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .agenda-mockup {
+      width: 112px;
+      height: 144px;
+      background-color: var(--cover-bg);
+      border: 1.5px solid var(--accent-foil);
+      border-radius: 3px 8px 8px 3px;
+      box-shadow: 4px 6px 14px rgba(0, 0, 0, 0.08), inset 4px 0 0 var(--border-hairline);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 12px 10px;
+      text-align: center;
+    }
+
+    .agenda-ribbon {
+      position: absolute;
+      bottom: -8px;
+      right: 16px;
+      width: 10px;
+      height: 22px;
+      background-color: var(--cover-ribbon);
+      clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 74%, 0 100%);
+    }
+
+    .agenda-foil-frame {
+      width: 100%;
+      height: 100%;
+      border: 1px solid var(--accent-foil);
+      border-radius: 2px 5px 5px 2px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 6px;
+    }
+
+    .agenda-foil-year {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: var(--status-preorder);
+    }
+
+    .agenda-foil-label {
+      font-size: 8.5px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--ink-secondary);
+    }
+
+    .agenda-foil-rule {
+      width: 26px;
+      height: 1px;
+      background-color: var(--accent-foil);
+      margin: 2px 0;
+    }
+
+    .product-body {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .badge-preorder {
+      display: inline-flex;
+      align-items: center;
+      align-self: flex-start;
+      gap: 6px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background-color: var(--status-preorder-bg);
+      color: var(--status-preorder);
+      border: 1px solid var(--border-hairline);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+
+    .badge-preorder-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background-color: var(--status-preorder);
+    }
+
+    .product-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.25;
+      color: var(--ink-primary);
+    }
+
+    .product-desc {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+    }
+
+    .product-purchase-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 4px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    .price-stack {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.2;
+    }
+
+    .product-price {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .price-tax {
+      font-size: 10.5px;
+      color: var(--ink-secondary);
+    }
+
+    .cta-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 18px;
+      background-color: var(--accent-gold);
+      color: var(--accent-gold-ink);
+      border: 1px solid transparent;
+      border-radius: var(--radius-btn);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    /* Compact Secondary State Preview (Temporary Reservation Lock) */
+    .state-preview {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      background-color: var(--surface-card);
+      border: 1px dashed var(--border-hairline);
+      border-radius: var(--radius-card);
+    }
+
+    .state-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .state-item-name {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .state-item-note {
+      font-size: 11px;
+      color: var(--ink-secondary);
+    }
+
+    .badge-unavailable {
+      flex-shrink: 0;
+      padding: 5px 9px;
+      border-radius: 6px;
+      background-color: var(--unavail-bg);
+      color: var(--unavail-ink);
+      border: 1px solid var(--border-hairline);
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <main class="board-shell">
+    <header class="board-header">
+      <div>
+        <p class="board-kicker">Chlorophyll · Palette Boutique V1 · Mode Clair Uniquement</p>
+        <h1 class="board-title">Exploration Chromatique — Blanc dominant, Doré &amp; Rose poudré</h1>
+        <p class="board-subtitle">
+          Quatre registres distincts pour la boutique d’agendas et calendriers 2027 illustrés à la main (précommandes et ventes directes). Chaque variation est vérifiée WCAG AA sur tous les textes, badges et boutons.
+        </p>
+      </div>
+      <div class="board-meta">
+        <span class="board-meta-dot" aria-hidden="true"></span>
+        4 variations · Light mode · Contraste ≥ 4,5:1
+      </div>
+    </header>
+
+    <section class="themes-grid" aria-label="Variations de thèmes couleur">
+
+      <!-- ================================================================
+           VARIATION 1: GALERIE ÉPURE & OR BROSSÉ
+           ================================================================ -->
+      <article class="theme-panel theme-galerie">
+        <header class="theme-header">
+          <div class="theme-index-row">
+            <span class="theme-index">Variation 01</span>
+            <span class="theme-contrast-pill">CTA 6,00:1 · AA+</span>
+          </div>
+          <h2 class="theme-name">Galerie Épure &amp; Or Brossé</h2>
+          <p class="theme-register">Blanc pur de galerie éditoriale, encre charbon nette et or brossé architectural.</p>
+        </header>
+
+        <div>
+          <p class="tokens-block-label">Jetons sémantiques</p>
+          <div class="token-grid">
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#FFFFFF"></span>
+              <span class="token-info"><span class="token-name">surface-base</span><span class="token-hex">#FFFFFF</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#FAF9F7"></span>
+              <span class="token-info"><span class="token-name">surface-card</span><span class="token-hex">#FAF9F7</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#18181B"></span>
+              <span class="token-info"><span class="token-name">ink-primary</span><span class="token-hex">#18181B</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#52525B"></span>
+              <span class="token-info"><span class="token-name">ink-secondary</span><span class="token-hex">#52525B</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#7E5E16"></span>
+              <span class="token-info"><span class="token-name">accent-gold</span><span class="token-hex">#7E5E16</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#FBF0F2"></span>
+              <span class="token-info"><span class="token-name">blush-soft</span><span class="token-hex">#FBF0F2</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#E4E2DD"></span>
+              <span class="token-info"><span class="token-name">border-hairline</span><span class="token-hex">#E4E2DD</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#6E4F0E"></span>
+              <span class="token-info"><span class="token-name">status-preorder</span><span class="token-hex">#6E4F0E</span></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="ui-stage" aria-label="Aperçu boutique Galerie Épure">
+          <div class="vitrine-topbar">
+            <span class="vitrine-brand">Chlorophyll</span>
+            <span class="pickup-pill"><span class="pickup-dot"></span>Retrait gratuit Toulouse</span>
+          </div>
+
+          <div class="product-card">
+            <div class="product-visual">
+              <div class="agenda-mockup" aria-hidden="true">
+                <div class="agenda-foil-frame">
+                  <span class="agenda-foil-label">Agenda</span>
+                  <span class="agenda-foil-rule"></span>
+                  <span class="agenda-foil-year">2027</span>
+                  <span class="agenda-foil-label">Édition Dorée</span>
+                </div>
+                <span class="agenda-ribbon"></span>
+              </div>
+            </div>
+            <div class="product-body">
+              <span class="badge-preorder"><span class="badge-preorder-dot"></span>Précommande · Expédition mi-décembre</span>
+              <h3 class="product-title">Agenda 2027 — Édition Dorée</h3>
+              <p class="product-desc">Illustrations faites à la main · Tirage limité</p>
+              <div class="product-purchase-row">
+                <div class="price-stack">
+                  <span class="product-price">29,00 €</span>
+                  <span class="price-tax">TVA non applicable, art. 293 B CGI</span>
+                </div>
+                <span class="cta-primary">Précommander</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="state-preview">
+            <div class="state-meta">
+              <span class="state-item-name">Calendrier 2027 — Atelier</span>
+              <span class="state-item-note">Dernière pièce en panier (TTL 10 min)</span>
+            </div>
+            <span class="badge-unavailable">Temporairement indisponible</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- ================================================================
+           VARIATION 2: PAPETERIE IVOIRE & CHAMPAGNE
+           ================================================================ -->
+      <article class="theme-panel theme-ivoire">
+        <header class="theme-header">
+          <div class="theme-index-row">
+            <span class="theme-index">Variation 02</span>
+            <span class="theme-contrast-pill">CTA 5,95:1 · AA+</span>
+          </div>
+          <h2 class="theme-name">Papeterie Ivoire &amp; Champagne</h2>
+          <p class="theme-register">Chaleur du papier d’art ivoire, encre espresso-taupe et dorure bronze patinée.</p>
+        </header>
+
+        <div>
+          <p class="tokens-block-label">Jetons sémantiques</p>
+          <div class="token-grid">
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#FCF9F2"></span>
+              <span class="token-info"><span class="token-name">surface-base</span><span class="token-hex">#FCF9F2</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#F5EFE4"></span>
+              <span class="token-info"><span class="token-name">surface-card</span><span class="token-hex">#F5EFE4</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#2B2118"></span>
+              <span class="token-info"><span class="token-name">ink-primary</span><span class="token-hex">#2B2118</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#5D4E42"></span>
+              <span class="token-info"><span class="token-name">ink-secondary</span><span class="token-hex">#5D4E42</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#7D5A20"></span>
+              <span class="token-info"><span class="token-name">accent-gold</span><span class="token-hex">#7D5A20</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#F6E5E2"></span>
+              <span class="token-info"><span class="token-name">blush-soft</span><span class="token-hex">#F6E5E2</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#E2D6C5"></span>
+              <span class="token-info"><span class="token-name">border-hairline</span><span class="token-hex">#E2D6C5</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#634412"></span>
+              <span class="token-info"><span class="token-name">status-preorder</span><span class="token-hex">#634412</span></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="ui-stage" aria-label="Aperçu boutique Papeterie Ivoire">
+          <div class="vitrine-topbar">
+            <span class="vitrine-brand">Chlorophyll</span>
+            <span class="pickup-pill"><span class="pickup-dot"></span>Retrait gratuit Toulouse</span>
+          </div>
+
+          <div class="product-card">
+            <div class="product-visual">
+              <div class="agenda-mockup" aria-hidden="true">
+                <div class="agenda-foil-frame">
+                  <span class="agenda-foil-label">Agenda</span>
+                  <span class="agenda-foil-rule"></span>
+                  <span class="agenda-foil-year">2027</span>
+                  <span class="agenda-foil-label">Édition Dorée</span>
+                </div>
+                <span class="agenda-ribbon"></span>
+              </div>
+            </div>
+            <div class="product-body">
+              <span class="badge-preorder"><span class="badge-preorder-dot"></span>Précommande · Expédition mi-décembre</span>
+              <h3 class="product-title">Agenda 2027 — Édition Dorée</h3>
+              <p class="product-desc">Illustrations faites à la main · Tirage limité</p>
+              <div class="product-purchase-row">
+                <div class="price-stack">
+                  <span class="product-price">29,00 €</span>
+                  <span class="price-tax">TVA non applicable, art. 293 B CGI</span>
+                </div>
+                <span class="cta-primary">Précommander</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="state-preview">
+            <div class="state-meta">
+              <span class="state-item-name">Calendrier 2027 — Atelier</span>
+              <span class="state-item-note">Dernière pièce en panier (TTL 10 min)</span>
+            </div>
+            <span class="badge-unavailable">Temporairement indisponible</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- ================================================================
+           VARIATION 3: ATELIER INSTAGRAM LUMINEUX
+           ================================================================ -->
+      <article class="theme-panel theme-instagram">
+        <header class="theme-header">
+          <div class="theme-index-row">
+            <span class="theme-index">Variation 03</span>
+            <span class="theme-contrast-pill">CTA 9,50:1 · AAA</span>
+          </div>
+          <h2 class="theme-name">Atelier Instagram Lumineux</h2>
+          <p class="theme-register">Vitrine blanc neige éclatante, or ambré rayonnant à texte sombre et pétale aérien.</p>
+        </header>
+
+        <div>
+          <p class="tokens-block-label">Jetons sémantiques</p>
+          <div class="token-grid">
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#FCFCFD"></span>
+              <span class="token-info"><span class="token-name">surface-base</span><span class="token-hex">#FCFCFD</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#FFFFFF"></span>
+              <span class="token-info"><span class="token-name">surface-card</span><span class="token-hex">#FFFFFF</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#171717"></span>
+              <span class="token-info"><span class="token-name">ink-primary</span><span class="token-hex">#171717</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#525252"></span>
+              <span class="token-info"><span class="token-name">ink-secondary</span><span class="token-hex">#525252</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#E6B344"></span>
+              <span class="token-info"><span class="token-name">accent-gold</span><span class="token-hex">#E6B344</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#FCEBF0"></span>
+              <span class="token-info"><span class="token-name">blush-soft</span><span class="token-hex">#FCEBF0</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#EAECEF"></span>
+              <span class="token-info"><span class="token-name">border-hairline</span><span class="token-hex">#EAECEF</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#754A00"></span>
+              <span class="token-info"><span class="token-name">status-preorder</span><span class="token-hex">#754A00</span></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="ui-stage" aria-label="Aperçu boutique Atelier Instagram Lumineux">
+          <div class="vitrine-topbar">
+            <span class="vitrine-brand">Chlorophyll</span>
+            <span class="pickup-pill"><span class="pickup-dot"></span>Retrait gratuit Toulouse</span>
+          </div>
+
+          <div class="product-card">
+            <div class="product-visual">
+              <div class="agenda-mockup" aria-hidden="true">
+                <div class="agenda-foil-frame">
+                  <span class="agenda-foil-label">Agenda</span>
+                  <span class="agenda-foil-rule"></span>
+                  <span class="agenda-foil-year">2027</span>
+                  <span class="agenda-foil-label">Édition Dorée</span>
+                </div>
+                <span class="agenda-ribbon"></span>
+              </div>
+            </div>
+            <div class="product-body">
+              <span class="badge-preorder"><span class="badge-preorder-dot"></span>Précommande · Expédition mi-décembre</span>
+              <h3 class="product-title">Agenda 2027 — Édition Dorée</h3>
+              <p class="product-desc">Illustrations faites à la main · Tirage limité</p>
+              <div class="product-purchase-row">
+                <div class="price-stack">
+                  <span class="product-price">29,00 €</span>
+                  <span class="price-tax">TVA non applicable, art. 293 B CGI</span>
+                </div>
+                <span class="cta-primary">Précommander</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="state-preview">
+            <div class="state-meta">
+              <span class="state-item-name">Calendrier 2027 — Atelier</span>
+              <span class="state-item-note">Dernière pièce en panier (TTL 10 min)</span>
+            </div>
+            <span class="badge-unavailable">Temporairement indisponible</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- ================================================================
+           VARIATION 4: NACRE & LAITON COUTURE
+           ================================================================ -->
+      <article class="theme-panel theme-nacre">
+        <header class="theme-header">
+          <div class="theme-index-row">
+            <span class="theme-index">Variation 04</span>
+            <span class="theme-contrast-pill">CTA 6,66:1 · AA+</span>
+          </div>
+          <h2 class="theme-name">Nacre &amp; Laiton Couture</h2>
+          <p class="theme-register">Blanc nacré perlé, encre prune-charbon, laiton satiné et rose poudré couture.</p>
+        </header>
+
+        <div>
+          <p class="tokens-block-label">Jetons sémantiques</p>
+          <div class="token-grid">
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#FBF9FA"></span>
+              <span class="token-info"><span class="token-name">surface-base</span><span class="token-hex">#FBF9FA</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#F3EEF1"></span>
+              <span class="token-info"><span class="token-name">surface-card</span><span class="token-hex">#F3EEF1</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#281D24"></span>
+              <span class="token-info"><span class="token-name">ink-primary</span><span class="token-hex">#281D24</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#5B4B55"></span>
+              <span class="token-info"><span class="token-name">ink-secondary</span><span class="token-hex">#5B4B55</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#725423"></span>
+              <span class="token-info"><span class="token-name">accent-gold</span><span class="token-hex">#725423</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#EEDDE1"></span>
+              <span class="token-info"><span class="token-name">blush-soft</span><span class="token-hex">#EEDDE1</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#DFD4D9"></span>
+              <span class="token-info"><span class="token-name">border-hairline</span><span class="token-hex">#DFD4D9</span></span>
+            </div>
+            <div class="token-chip">
+              <span class="token-swatch" style="background:#5E4214"></span>
+              <span class="token-info"><span class="token-name">status-preorder</span><span class="token-hex">#5E4214</span></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="ui-stage" aria-label="Aperçu boutique Nacre &amp; Laiton Couture">
+          <div class="vitrine-topbar">
+            <span class="vitrine-brand">Chlorophyll</span>
+            <span class="pickup-pill"><span class="pickup-dot"></span>Retrait gratuit Toulouse</span>
+          </div>
+
+          <div class="product-card">
+            <div class="product-visual">
+              <div class="agenda-mockup" aria-hidden="true">
+                <div class="agenda-foil-frame">
+                  <span class="agenda-foil-label">Agenda</span>
+                  <span class="agenda-foil-rule"></span>
+                  <span class="agenda-foil-year">2027</span>
+                  <span class="agenda-foil-label">Édition Dorée</span>
+                </div>
+                <span class="agenda-ribbon"></span>
+              </div>
+            </div>
+            <div class="product-body">
+              <span class="badge-preorder"><span class="badge-preorder-dot"></span>Précommande · Expédition mi-décembre</span>
+              <h3 class="product-title">Agenda 2027 — Édition Dorée</h3>
+              <p class="product-desc">Illustrations faites à la main · Tirage limité</p>
+              <div class="product-purchase-row">
+                <div class="price-stack">
+                  <span class="product-price">29,00 €</span>
+                  <span class="price-tax">TVA non applicable, art. 293 B CGI</span>
+                </div>
+                <span class="cta-primary">Précommander</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="state-preview">
+            <div class="state-meta">
+              <span class="state-item-name">Calendrier 2027 — Atelier</span>
+              <span class="state-item-note">Dernière pièce en panier (TTL 10 min)</span>
+            </div>
+            <span class="badge-unavailable">Temporairement indisponible</span>
+          </div>
+        </div>
+      </article>
+
+    </section>
+  </main>
+</body>
+</html>

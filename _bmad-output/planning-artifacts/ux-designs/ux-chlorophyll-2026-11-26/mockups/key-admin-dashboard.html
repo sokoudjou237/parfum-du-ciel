@@ -1,0 +1,1519 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Tableau de bord — PARFUM DU CIEL</title>
+  <style>
+    /* ==========================================================================
+       KEY SCREEN 4: ADMIN TABLEAU DE BORD (1280px DESKTOP SHADCN/UI + TAILWIND)
+       Offline self-contained mock: inline CSS only, zero JS, zero external network.
+
+       Governing Spine Sections & Accessibility Audit Fixes:
+       - DESIGN.md & review-accessibility-consumer.md
+         · Colors: #FFFFFF, #FAF9F7, #18181B, #52525B, #7E5E16/#FFFFFF, #C5A049,
+           #FBF0F2/#6B3541, #E4E2DD, border-control #71717A (>= 3:1 buttons/tabs),
+           destructive #B91C1C/#FFFFFF, ring #18181B,
+           status-preorder #6E4F0E/#FAF3E1, status-unavail #52525B/#F1F0EE
+         · Touch Targets & Micro-typography:
+           - barre-laterale-admin rows min-height: 44px
+           - badges & pills >= 12px with white-space: normal
+           - preview-box contrasted banner "Mode prévisualisation — non publié"
+           - table keyboard-scrollable region (tabindex="0") + aria-sort
+       ========================================================================== */
+
+    :root {
+      --font-serif: "Cormorant Garamond", Georgia, "Iowan Old Style", "Times New Roman", serif;
+      --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+
+      /* Jetons DESIGN.md + audit WCAG 2.2 AA */
+      --surface-base: #FFFFFF;
+      --surface-card: #FAF9F7;
+      --ink-primary: #18181B;
+      --ink-secondary: #52525B;
+      --accent-gold: #7E5E16;
+      --accent-gold-ink: #FFFFFF;
+      --accent-foil: #C5A049;
+      --blush-soft: #FBF0F2;
+      --blush-ink: #6B3541;
+      --blush-border: #EBD5DA;
+      --border-hairline: #E4E2DD;
+      --border-control: #71717A;
+      --destructive: #B91C1C;
+      --destructive-foreground: #FFFFFF;
+      --ring: #18181B;
+      --status-preorder-bg: #FAF3E1;
+      --status-preorder: #6E4F0E;
+      --status-unavail-bg: #F1F0EE;
+      --status-unavail: #52525B;
+
+      /* Rayons DESIGN.md */
+      --rounded-xs: 4px;
+      --rounded-sm: 6px;
+      --rounded-md: 8px;
+      --rounded-lg: 12px;
+      --rounded-xl: 14px;
+      --rounded-full: 9999px;
+
+      /* Toile studio neutre */
+      --studio-bg: #ECEAE5;
+      --studio-border: #DCDAD3;
+      --studio-muted: #52525B;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      margin: 0;
+      padding: 24px 20px 48px;
+      background-color: var(--studio-bg);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      line-height: 1.45;
+      overflow-x: auto;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button {
+      font-family: inherit;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--ring);
+      outline-offset: 2px;
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+      }
+    }
+
+    /* ==========================================================================
+       PRESENTATION BOARD HEADER
+       ========================================================================== */
+    .board {
+      width: 1280px;
+      margin: 0 auto;
+    }
+
+    .board-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 20px;
+      padding-bottom: 14px;
+      margin-bottom: 18px;
+      border-bottom: 1px solid #D8D5CD;
+    }
+
+    .board-kicker {
+      margin: 0 0 4px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--studio-muted);
+    }
+
+    .board-title {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: 26px;
+      font-weight: 600;
+      line-height: 1.15;
+      letter-spacing: -0.015em;
+      color: var(--ink-primary);
+    }
+
+    .board-subtitle {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--ink-secondary);
+    }
+
+    .board-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      background-color: var(--surface-base);
+      border: 1px solid var(--border-control);
+      border-radius: var(--rounded-full);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      white-space: nowrap;
+    }
+
+    .board-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: var(--accent-gold);
+    }
+
+    /* ==========================================================================
+       DESKTOP 1280px BROWSER FRAME
+       ========================================================================== */
+    .browser-frame {
+      width: 1280px;
+      background-color: var(--surface-base);
+      border: 1px solid #CFCBC2;
+      border-radius: 14px;
+      box-shadow: 0 18px 42px rgba(24, 24, 27, 0.11), 0 2px 8px rgba(24, 24, 27, 0.05);
+      overflow: hidden;
+    }
+
+    .browser-chrome {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 38px;
+      padding: 0 14px;
+      background-color: #F6F5F2;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .traffic-lights {
+      display: inline-flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .tl {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 1px solid rgba(24, 24, 27, 0.14);
+    }
+
+    .tl--r { background-color: #ED6A5E; }
+    .tl--y { background-color: #F4BF4F; }
+    .tl--g { background-color: #61C554; }
+
+    .browser-url {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      width: 390px;
+      justify-content: center;
+      height: 24px;
+      padding: 0 12px;
+      background-color: var(--surface-base);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-sm);
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    .browser-env {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+    }
+
+    /* ==========================================================================
+       ADMIN SHELL: SIDEBAR 240px + MAIN WORKSPACE 1040px
+       ========================================================================== */
+    .admin-shell {
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      min-height: 760px;
+      background-color: var(--surface-base);
+    }
+
+    /* barre-laterale-admin (lignes min-height 44px) */
+    .sidebar {
+      background-color: var(--surface-card);
+      border-right: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 18px 12px 16px;
+    }
+
+    .sidebar-brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 2px 6px 14px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .sidebar-brand-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .sidebar-logo {
+      width: 34px;
+      height: 34px;
+      border-radius: var(--rounded-full);
+      object-fit: cover;
+      border: 1px solid var(--accent-foil);
+      background-color: var(--surface-base);
+      flex-shrink: 0;
+    }
+
+    .brand-lockup-text {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .brand-wordmark {
+      font-family: var(--font-serif);
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: var(--ink-primary);
+      line-height: 1.08;
+      white-space: nowrap;
+    }
+
+    .brand-sub {
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      line-height: 1.15;
+      white-space: nowrap;
+    }
+
+    .brand-role-pill {
+      padding: 2px 7px;
+      border-radius: var(--rounded-sm);
+      border: 1px solid var(--border-control);
+      background-color: var(--surface-base);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-secondary);
+    }
+
+    .nav-section-label {
+      padding: 0 10px 6px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--ink-secondary);
+    }
+
+    .sidebar-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .nav-link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 44px;
+      padding: 8px 10px;
+      border-radius: var(--rounded-md);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+    }
+
+    .nav-link:hover {
+      background-color: var(--surface-base);
+      color: var(--ink-primary);
+    }
+
+    .nav-link-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .nav-link--active {
+      background-color: var(--blush-soft);
+      color: var(--blush-ink);
+      font-weight: 700;
+    }
+
+    .nav-badge {
+      padding: 2px 8px;
+      border-radius: var(--rounded-full);
+      font-size: 12px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      white-space: normal;
+      flex-shrink: 0;
+    }
+
+    .nav-badge--alert {
+      background-color: var(--status-preorder-bg);
+      color: var(--status-preorder);
+    }
+
+    .nav-badge--neutral {
+      background-color: var(--surface-base);
+      border: 1px solid var(--border-control);
+      color: var(--ink-primary);
+    }
+
+    .sidebar-footer {
+      padding-top: 14px;
+      border-top: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .merchant-card {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 10px;
+      background-color: var(--surface-base);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-md);
+    }
+
+    .avatar-circle {
+      width: 30px;
+      height: 30px;
+      border-radius: var(--rounded-full);
+      background-color: var(--blush-soft);
+      color: var(--blush-ink);
+      border: 1px solid var(--blush-border);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .merchant-name {
+      margin: 0;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      line-height: 1.2;
+    }
+
+    .merchant-meta {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    .sidebar-shop-link {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 44px;
+      padding: 8px 10px;
+      border-radius: var(--rounded-md);
+      border: 1px solid var(--border-control);
+      background-color: var(--surface-base);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    /* ==========================================================================
+       MAIN CONTENT AREA
+       ========================================================================== */
+    .admin-main {
+      padding: 22px 24px 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      background-color: var(--surface-base);
+    }
+
+    .main-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .page-title {
+      margin: 0;
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--ink-primary);
+      line-height: 1.2;
+    }
+
+    .page-subtitle {
+      margin: 3px 0 0;
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Boutons shadcn-style (bordure contrôle #71717A sur outline) */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 0 13px;
+      border-radius: var(--rounded-md);
+      font-size: 12.5px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn--sm {
+      min-height: 32px;
+      padding: 4px 10px;
+      font-size: 12px;
+      border-radius: var(--rounded-sm);
+    }
+
+    .btn--outline {
+      background-color: var(--surface-base);
+      border-color: var(--border-control);
+      color: var(--ink-primary);
+    }
+
+    .btn--outline:disabled,
+    .btn--outline[aria-disabled="true"] {
+      background-color: var(--status-unavail-bg);
+      color: var(--status-unavail);
+      border-color: var(--border-control);
+      opacity: 1;
+      cursor: not-allowed;
+    }
+
+    .btn--gold {
+      background-color: var(--accent-gold);
+      color: var(--accent-gold-ink);
+    }
+
+    .btn--pill {
+      border-radius: var(--rounded-full);
+    }
+
+    .btn--ghost {
+      background-color: transparent;
+      color: var(--ink-secondary);
+      border-color: transparent;
+    }
+
+    .inline-link {
+      color: var(--ink-primary);
+      font-weight: 600;
+      text-decoration: underline;
+      text-underline-offset: 4px;
+    }
+
+    /* ==========================================================================
+       TOP 4 CARTE-KPI-ADMIN
+       ========================================================================== */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .kpi-card {
+      background-color: var(--surface-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-lg);
+      padding: 15px 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+      box-shadow: 0 1px 2px rgba(24, 24, 27, 0.04);
+    }
+
+    .kpi-card--alert {
+      border-color: var(--accent-gold);
+    }
+
+    .kpi-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .kpi-label {
+      margin: 0;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+    }
+
+    .kpi-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: var(--rounded-md);
+      background-color: var(--surface-base);
+      border: 1px solid var(--border-hairline);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--ink-primary);
+      flex-shrink: 0;
+    }
+
+    .kpi-icon--preorder {
+      background-color: var(--status-preorder-bg);
+      border-color: var(--border-control);
+      color: var(--status-preorder);
+    }
+
+    .kpi-value-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .kpi-value {
+      font-size: 25px;
+      font-weight: 700;
+      line-height: 1.1;
+      color: var(--ink-primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kpi-pill {
+      padding: 3px 8px;
+      border-radius: var(--rounded-sm);
+      font-size: 12px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      white-space: normal;
+      line-height: 1.25;
+    }
+
+    .kpi-pill--preorder {
+      background-color: var(--status-preorder-bg);
+      color: var(--status-preorder);
+    }
+
+    .kpi-pill--blush {
+      background-color: var(--blush-soft);
+      color: var(--blush-ink);
+    }
+
+    .kpi-pill--unavail {
+      background-color: var(--status-unavail-bg);
+      color: var(--status-unavail);
+    }
+
+    .kpi-foot {
+      margin: 0;
+      font-size: 12px;
+      color: var(--ink-secondary);
+      line-height: 1.35;
+    }
+
+    /* ==========================================================================
+       MAIN PANELS GRID (Tableau commandes 62% + Arrivages/Bannières 38%)
+       ========================================================================== */
+    .panels-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.58fr) minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+    }
+
+    .panel-card {
+      background-color: var(--surface-base);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-lg);
+      overflow: hidden;
+      box-shadow: 0 1px 2px rgba(24, 24, 27, 0.04);
+    }
+
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 16px;
+      background-color: var(--surface-base);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .panel-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .panel-sub {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    /* Onglets filtres shadcn Tabs (boutons réels) */
+    .tabs-bar {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 9px 16px;
+      background-color: var(--surface-card);
+      border-bottom: 1px solid var(--border-hairline);
+      flex-wrap: wrap;
+    }
+
+    .tab-pill {
+      padding: 6px 10px;
+      border-radius: var(--rounded-sm);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      background-color: transparent;
+      border: 1px solid transparent;
+      cursor: pointer;
+    }
+
+    .tab-pill--active {
+      background-color: var(--surface-base);
+      border-color: var(--border-control);
+      color: var(--ink-primary);
+      box-shadow: 0 1px 1px rgba(24, 24, 27, 0.04);
+    }
+
+    /* tableau-gestion-admin */
+    .table-scroll {
+      overflow-x: auto;
+    }
+
+    .admin-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+
+    .admin-table th {
+      padding: 9px 12px;
+      text-align: left;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: var(--ink-secondary);
+      background-color: var(--surface-card);
+      border-bottom: 1px solid var(--border-hairline);
+      white-space: nowrap;
+    }
+
+    .admin-table td {
+      padding: 11px 12px;
+      border-bottom: 1px solid var(--border-hairline);
+      vertical-align: middle;
+    }
+
+    .admin-table tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    .order-id {
+      font-weight: 700;
+      color: var(--ink-primary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .order-date {
+      display: block;
+      font-size: 12px;
+      color: var(--ink-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .client-name {
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .client-zone {
+      display: block;
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    /* Badges statuts commandes & précommandes (>= 12px, white-space: normal) */
+    .status-badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: var(--rounded-sm);
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.25;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .status-badge--preorder {
+      background-color: var(--status-preorder-bg);
+      color: var(--status-preorder);
+    }
+
+    .status-badge--classique {
+      background-color: var(--surface-card);
+      color: var(--ink-primary);
+      border: 1px solid var(--border-control);
+    }
+
+    .status-badge--ready {
+      background-color: var(--blush-soft);
+      color: var(--blush-ink);
+    }
+
+    .status-sub {
+      display: block;
+      margin-top: 3px;
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    .amount-cell {
+      font-weight: 700;
+      color: var(--ink-primary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .row-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: nowrap;
+    }
+
+    .table-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 16px;
+      background-color: var(--surface-card);
+      border-top: 1px solid var(--border-hairline);
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    .pagination-btns {
+      display: inline-flex;
+      gap: 6px;
+    }
+
+    /* ==========================================================================
+       RIGHT COLUMN: ARRIVAGES, STOCK BAS & BANNIÈRE HERO BROUILLON
+       ========================================================================== */
+    .side-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .side-body {
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .stock-item {
+      padding: 12px;
+      background-color: var(--surface-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-md);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .stock-item--highlight {
+      border-left: 3px solid var(--accent-gold);
+    }
+
+    .stock-item--low {
+      border-left: 3px solid var(--status-preorder);
+    }
+
+    .stock-item-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .stock-title {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      line-height: 1.3;
+    }
+
+    .stock-sku {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--ink-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stock-detail {
+      margin: 0;
+      font-size: 12px;
+      color: var(--ink-primary);
+      line-height: 1.4;
+    }
+
+    .stock-note {
+      margin: 0;
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    .stock-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 2px;
+    }
+
+    /* editeur-contenu-admin (bandeau contrasté + bordure #71717A >= 3:1) */
+    .preview-box {
+      background-color: var(--surface-card);
+      border: 1.5px solid var(--border-control);
+      border-radius: var(--rounded-md);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .preview-mode-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 11px;
+      background-color: var(--status-preorder-bg);
+      border-bottom: 1px solid var(--border-control);
+      color: var(--ink-primary);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .preview-inner {
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .preview-tag-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .draft-pill {
+      padding: 3px 8px;
+      border-radius: var(--rounded-sm);
+      background-color: var(--status-preorder-bg);
+      color: var(--status-preorder);
+      font-size: 12px;
+      font-weight: 700;
+      white-space: normal;
+    }
+
+    .preview-channel {
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    .preview-hero-title {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      line-height: 1.2;
+    }
+
+    .preview-hero-sub {
+      margin: 0;
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    .content-meta-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    .content-meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 8px;
+      background-color: var(--surface-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-sm);
+    }
+
+    .mini-swatch {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background-color: var(--blush-soft);
+      border: 1px solid var(--border-control);
+      vertical-align: middle;
+      margin-right: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="board">
+    <header class="board-header">
+      <div>
+        <p class="board-kicker">PARFUM DU CIEL · Ministère des Femmes · Écran clé 4 · DESIGN.md &amp; EXPERIENCE.md</p>
+        <h1 class="board-title">Admin Tableau de bord — Back-office mono-marchand (1280px)</h1>
+        <p class="board-subtitle">
+          Conformité WCAG 2.2 AA : lignes de barre latérale ≥ 44 px, badges ≥ 12 px avec retour à la ligne autorisé, bordures de contrôle #71717A, région tableau focalisable au clavier et bandeau contrasté de prévisualisation.
+        </p>
+      </div>
+      <div class="board-meta">
+        <span class="board-dot" aria-hidden="true"></span>
+        <span>Desktop 1280px · Route /admin</span>
+      </div>
+    </header>
+
+    <!-- Cadre navigateur desktop 1280px -->
+    <div class="browser-frame" role="region" aria-label="Maquette desktop back-office administrateur PARFUM DU CIEL">
+      <div class="browser-chrome">
+        <div class="traffic-lights" aria-hidden="true">
+          <span class="tl tl--r"></span>
+          <span class="tl tl--y"></span>
+          <span class="tl tl--g"></span>
+        </div>
+        <div class="browser-url">
+          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
+            <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+          </svg>
+          <span>boutique.parfumduciel.fr/admin</span>
+        </div>
+        <span class="browser-env">Session privée · Mono-marchand</span>
+      </div>
+
+      <div class="admin-shell">
+        <!-- ================================================================
+             BARRE LATÉRALE ADMIN (240px fixe, lignes min-height 44px)
+             ================================================================ -->
+        <aside class="sidebar" aria-label="Navigation back-office">
+          <div>
+            <div class="sidebar-brand">
+              <div class="sidebar-brand-left">
+                <img class="sidebar-logo" src="../imports/logo.jpeg" alt="Logo PARFUM DU CIEL" width="34" height="34" />
+                <div class="brand-lockup-text">
+                  <span class="brand-wordmark">PARFUM DU CIEL</span>
+                  <span class="brand-sub">Ministère des Femmes</span>
+                </div>
+              </div>
+              <span class="brand-role-pill">Admin</span>
+            </div>
+
+            <div class="nav-section-label">Gestion boutique</div>
+            <nav class="sidebar-nav" aria-label="Menu administration">
+              <a class="nav-link nav-link--active" href="/admin" aria-current="page">
+                <span class="nav-link-left">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                    <rect x="2" y="2" width="5" height="5" rx="1" />
+                    <rect x="9" y="2" width="5" height="5" rx="1" />
+                    <rect x="2" y="9" width="5" height="5" rx="1" />
+                    <rect x="9" y="9" width="5" height="5" rx="1" />
+                  </svg>
+                  <span>Tableau de bord</span>
+                </span>
+              </a>
+
+              <a class="nav-link" href="/admin/produits">
+                <span class="nav-link-left">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                    <path d="M2.5 5l5.5-3 5.5 3v6L8 14l-5.5-3V5z" />
+                    <path d="M2.5 5L8 8l5.5-3M8 8v6" />
+                  </svg>
+                  <span>Produits &amp; Stocks</span>
+                </span>
+                <span class="nav-badge nav-badge--alert" title="1 alerte seuil bas">1</span>
+              </a>
+
+              <a class="nav-link" href="/admin/promotions">
+                <span class="nav-link-left">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                    <path d="M2.5 8.5V3a.5.5 0 0 1 .5-.5h5.5l5 5-5.5 5.5-5.5-4.5z" />
+                    <circle cx="5.5" cy="5.5" r="0.8" fill="currentColor" />
+                  </svg>
+                  <span>Promotions &amp; Codes</span>
+                </span>
+              </a>
+
+              <a class="nav-link" href="/admin/commandes">
+                <span class="nav-link-left">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                    <rect x="3" y="2.5" width="10" height="11" rx="1.5" />
+                    <line x1="5.5" y1="6" x2="10.5" y2="6" />
+                    <line x1="5.5" y1="8.8" x2="10.5" y2="8.8" />
+                  </svg>
+                  <span>Commandes &amp; Précommandes</span>
+                </span>
+                <span class="nav-badge nav-badge--neutral">12</span>
+              </a>
+
+              <a class="nav-link" href="/admin/clients">
+                <span class="nav-link-left">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                    <circle cx="8" cy="5.5" r="2.5" />
+                    <path d="M3 13.5c.8-2.4 2.7-3.5 5-3.5s4.2 1.1 5 3.5" stroke-linecap="round" />
+                  </svg>
+                  <span>Clients &amp; RGPD</span>
+                </span>
+              </a>
+
+              <a class="nav-link" href="/admin/contenu">
+                <span class="nav-link-left">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                    <rect x="2" y="3" width="12" height="10" rx="1.5" />
+                    <line x1="2" y1="6.5" x2="14" y2="6.5" />
+                  </svg>
+                  <span>Bannières &amp; Pages</span>
+                </span>
+              </a>
+
+              <a class="nav-link" href="/admin/parametres">
+                <span class="nav-link-left">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                    <circle cx="8" cy="8" r="2.2" />
+                    <path d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.8 3.8l1.1 1.1M11.1 11.1l1.1 1.1M12.2 3.8l-1.1 1.1M4.9 11.1l-1.1 1.1" stroke-linecap="round" />
+                  </svg>
+                  <span>Livraison &amp; Paramètres</span>
+                </span>
+              </a>
+            </nav>
+          </div>
+
+          <div class="sidebar-footer">
+            <div class="merchant-card">
+              <span class="avatar-circle" aria-hidden="true">CL</span>
+              <div>
+                <p class="merchant-name">Claire · Atelier Toulouse</p>
+                <p class="merchant-meta">Franchise TVA (art. 293 B CGI)</p>
+              </div>
+            </div>
+            <a class="sidebar-shop-link" href="/">
+              <span>Voir la boutique publique</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          </div>
+        </aside>
+
+        <!-- ================================================================
+             WORKSPACE PRINCIPAL ADMIN
+             ================================================================ -->
+        <main class="admin-main">
+          <div class="main-topbar">
+            <div>
+              <h2 class="page-title">Tableau de bord</h2>
+              <p class="page-subtitle">
+                Suivi des ventes, arrivages échelonnés et précommandes · Régime micro-entreprise (TVA 0 % art. 293 B du CGI)
+              </p>
+            </div>
+            <div class="topbar-actions">
+              <a class="btn btn--outline" href="/admin/produits">+ Ajouter un produit</a>
+              <a class="btn btn--gold btn--pill" href="/admin/contenu">Prévisualiser la vitrine</a>
+            </div>
+          </div>
+
+          <!-- TOP 4 CARTE-KPI-ADMIN -->
+          <section class="kpi-grid" aria-label="Indicateurs clés d'activité">
+            <!-- KPI 1 : Commandes du jour -->
+            <article class="kpi-card">
+              <div class="kpi-head">
+                <h3 class="kpi-label">Commandes du jour</h3>
+                <span class="kpi-icon" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+                    <path d="M3 5.5h10l-.8 8H3.8L3 5.5z" />
+                    <path d="M5.5 5.5V4.2a2.5 2.5 0 0 1 5 0v1.3" />
+                  </svg>
+                </span>
+              </div>
+              <div class="kpi-value-row">
+                <span class="kpi-value">12</span>
+                <span class="kpi-pill kpi-pill--blush">386,40 €</span>
+              </div>
+              <p class="kpi-foot">8 classiques · 4 précommandes payées</p>
+            </article>
+
+            <!-- KPI 2 : Précommandes en attente d'arrivage -->
+            <article class="kpi-card">
+              <div class="kpi-head">
+                <h3 class="kpi-label">Précommandes en attente d'arrivage</h3>
+                <span class="kpi-icon kpi-icon--preorder" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+                    <rect x="2.5" y="3" width="11" height="10.5" rx="1.5" />
+                    <line x1="2.5" y1="6.5" x2="13.5" y2="6.5" />
+                  </svg>
+                </span>
+              </div>
+              <div class="kpi-value-row">
+                <span class="kpi-value">48</span>
+                <span class="kpi-pill kpi-pill--preorder">PRECOMMANDE_PAYEE</span>
+              </div>
+              <p class="kpi-foot">34 Agendas 2027 · 14 Calendriers Botanique</p>
+            </article>
+
+            <!-- KPI 3 : Réservations actives 10 min -->
+            <article class="kpi-card">
+              <div class="kpi-head">
+                <h3 class="kpi-label">Réservations actives (TTL 10 min)</h3>
+                <span class="kpi-icon" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+                    <circle cx="8" cy="8.5" r="5.5" />
+                    <path d="M8 5.5v3l2 1.2" stroke-linecap="round" />
+                  </svg>
+                </span>
+              </div>
+              <div class="kpi-value-row">
+                <span class="kpi-value">2</span>
+                <span class="kpi-pill kpi-pill--unavail">CB en cours</span>
+              </div>
+              <p class="kpi-foot">Verrouillage atomique 10 min · Libération auto si échec</p>
+            </article>
+
+            <!-- KPI 4 : Alertes stock bas -->
+            <article class="kpi-card kpi-card--alert">
+              <div class="kpi-head">
+                <h3 class="kpi-label">Alertes stock bas</h3>
+                <span class="kpi-icon kpi-icon--preorder" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
+                    <path d="M8 2.5L14 13H2L8 2.5z" stroke-linejoin="round" />
+                    <line x1="8" y1="6.5" x2="8" y2="9.5" stroke-linecap="round" />
+                    <circle cx="8" cy="11.3" r="0.6" fill="currentColor" />
+                  </svg>
+                </span>
+              </div>
+              <div class="kpi-value-row">
+                <span class="kpi-value">1</span>
+                <span class="kpi-pill kpi-pill--preorder">Seuil ≤ 5 u.</span>
+              </div>
+              <p class="kpi-foot">
+                <a class="inline-link" href="/admin/produits?filtre=seuil-bas">Calendrier 2027 — Botanique : 4 restants →</a>
+              </p>
+            </article>
+          </section>
+
+          <!-- PANNEAUX PRINCIPAUX -->
+          <div class="panels-grid">
+            <!-- GAUCHE : TABLEAU COMMANDES & PRÉCOMMANDES -->
+            <section class="panel-card" aria-label="Commandes et précommandes récentes">
+              <div class="panel-head">
+                <div>
+                  <h3 class="panel-title">Commandes &amp; Précommandes récentes</h3>
+                  <p class="panel-sub">Distinction nette entre ventes directes et précommandes en attente d'arrivage</p>
+                </div>
+                <a class="btn btn--outline btn--sm" href="/admin/commandes">Tout gérer →</a>
+              </div>
+
+              <div class="tabs-bar" role="tablist" aria-label="Filtrer les commandes">
+                <button class="tab-pill tab-pill--active tabular" type="button" role="tab" aria-selected="true">Toutes (60)</button>
+                <button class="tab-pill tabular" type="button" role="tab" aria-selected="false">Précommandes (48)</button>
+                <button class="tab-pill tabular" type="button" role="tab" aria-selected="false">Classiques (12)</button>
+                <button class="tab-pill tabular" type="button" role="tab" aria-selected="false">Prêtes au retrait (5)</button>
+              </div>
+
+              <div class="table-scroll" tabindex="0" role="region" aria-label="Tableau des commandes et précommandes">
+                <table class="admin-table">
+                  <thead>
+                    <tr>
+                      <th aria-sort="descending">Commande</th>
+                      <th>Client &amp; Livraison</th>
+                      <th>Type &amp; Statut</th>
+                      <th>Total</th>
+                      <th>Actions rapides</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <!-- Flow 1 : Inès (La Réunion · PRECOMMANDE_PAYEE) -->
+                    <tr>
+                      <td>
+                        <span class="order-id">#PDC-0148</span>
+                        <span class="order-date">26/11 · 22:48</span>
+                      </td>
+                      <td>
+                        <span class="client-name">Inès Morel</span>
+                        <span class="client-zone">La Réunion (974) · Colissimo Outre-mer</span>
+                      </td>
+                      <td>
+                        <span class="status-badge status-badge--preorder">PRECOMMANDE_PAYEE</span>
+                        <span class="status-sub">En attente d'arrivage · mi-déc.</span>
+                      </td>
+                      <td class="amount-cell">41,90 €</td>
+                      <td>
+                        <div class="row-actions">
+                          <button class="btn btn--outline btn--sm" type="button">Expédiée</button>
+                          <button class="btn btn--outline btn--sm" type="button">Facture PDF</button>
+                        </div>
+                      </td>
+                    </tr>
+
+                    <!-- Flow 2 : Camille (Toulouse · Classique) -->
+                    <tr>
+                      <td>
+                        <span class="order-id">#PDC-0147</span>
+                        <span class="order-date">26/11 · 11:42</span>
+                      </td>
+                      <td>
+                        <span class="client-name">Camille Laurent</span>
+                        <span class="client-zone">Retrait atelier Toulouse · 0,00 €</span>
+                      </td>
+                      <td>
+                        <span class="status-badge status-badge--classique">Classique</span>
+                        <span class="status-sub">Payée · À préparer</span>
+                      </td>
+                      <td class="amount-cell">24,00 €</td>
+                      <td>
+                        <div class="row-actions">
+                          <button class="btn btn--gold btn--sm" type="button">Prête au retrait</button>
+                          <button class="btn btn--outline btn--sm" type="button">Facture PDF</button>
+                        </div>
+                      </td>
+                    </tr>
+
+                    <!-- Flow 3 : Nadia (Lyon · Classique Expédiée) -->
+                    <tr>
+                      <td>
+                        <span class="order-id">#PDC-0146</span>
+                        <span class="order-date">25/11 · 19:05</span>
+                      </td>
+                      <td>
+                        <span class="client-name">Nadia Benali</span>
+                        <span class="client-zone">Lyon (69) · France métropolitaine</span>
+                      </td>
+                      <td>
+                        <span class="status-badge status-badge--classique">Classique</span>
+                        <span class="status-sub">Expédiée · Suivi 8R04921</span>
+                      </td>
+                      <td class="amount-cell">34,90 €</td>
+                      <td>
+                        <div class="row-actions">
+                          <button class="btn btn--ghost btn--sm" type="button">Détail</button>
+                          <button class="btn btn--outline btn--sm" type="button">Facture PDF</button>
+                        </div>
+                      </td>
+                    </tr>
+
+                    <!-- Précommande métropole -->
+                    <tr>
+                      <td>
+                        <span class="order-id">#PDC-0145</span>
+                        <span class="order-date">25/11 · 16:30</span>
+                      </td>
+                      <td>
+                        <span class="client-name">Sophie Mercier</span>
+                        <span class="client-zone">Paris (75) · France métropolitaine</span>
+                      </td>
+                      <td>
+                        <span class="status-badge status-badge--preorder">PRECOMMANDE_PAYEE</span>
+                        <span class="status-sub">En attente d'arrivage · mi-déc.</span>
+                      </td>
+                      <td class="amount-cell">34,90 €</td>
+                      <td>
+                        <div class="row-actions">
+                          <button class="btn btn--outline btn--sm" type="button">Expédiée</button>
+                          <button class="btn btn--outline btn--sm" type="button">Facture PDF</button>
+                        </div>
+                      </td>
+                    </tr>
+
+                    <!-- Retrait Toulouse prêt -->
+                    <tr>
+                      <td>
+                        <span class="order-id">#PDC-0144</span>
+                        <span class="order-date">25/11 · 10:15</span>
+                      </td>
+                      <td>
+                        <span class="client-name">Lucas Martin</span>
+                        <span class="client-zone">Retrait atelier Toulouse · 0,00 €</span>
+                      </td>
+                      <td>
+                        <span class="status-badge status-badge--ready">Classique · Prête au retrait</span>
+                        <span class="status-sub">Email consignes envoyé</span>
+                      </td>
+                      <td class="amount-cell">29,00 €</td>
+                      <td>
+                        <div class="row-actions">
+                          <button class="btn btn--ghost btn--sm" type="button">Détail</button>
+                          <button class="btn btn--outline btn--sm" type="button">Facture PDF</button>
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="table-footer">
+                <span class="tabular">Affichage 1–5 sur 60 commandes · Page 1 sur 12</span>
+                <div class="pagination-btns">
+                  <button class="btn btn--outline btn--sm" type="button" aria-disabled="true">Précédent</button>
+                  <button class="btn btn--outline btn--sm" type="button">Suivant</button>
+                </div>
+              </div>
+            </section>
+
+            <!-- DROITE : ARRIVAGES ÉCHELONNÉS, STOCK BAS & BANNIÈRE HERO -->
+            <div class="side-stack">
+              <!-- Panneau Stocks & Arrivages -->
+              <section class="panel-card" aria-label="Stocks bas et arrivages échelonnés">
+                <div class="panel-head">
+                  <div>
+                    <h3 class="panel-title">Arrivages &amp; Alertes stock</h3>
+                    <p class="panel-sub">Transition précommande vers stock physique sans perte</p>
+                  </div>
+                  <a class="btn btn--outline btn--sm" href="/admin/produits">Stocks →</a>
+                </div>
+
+                <div class="side-body">
+                  <!-- Arrivage vague avion 100 u. -->
+                  <article class="stock-item stock-item--highlight">
+                    <div class="stock-item-top">
+                      <div>
+                        <h4 class="stock-title">Agenda 2027 — Vague avion 100 u. reçue</h4>
+                        <p class="stock-sku">Agenda 2027 — L'Essentiel · SKU AG27-ESS</p>
+                      </div>
+                      <span class="status-badge status-badge--preorder">PRECOMMANDE</span>
+                    </div>
+                    <p class="stock-detail tabular">
+                      Lot reçu : <strong>100 unités</strong> (vague 2 bateau 200 u. attendue) · 34 commandes <strong>PRECOMMANDE_PAYEE</strong> conservées intactes.
+                    </p>
+                    <div class="stock-actions">
+                      <a class="btn btn--gold btn--sm btn--pill" href="/admin/produits/ag27-ess">Basculer en vente classique</a>
+                      <a class="btn btn--outline btn--sm" href="/admin/produits/ag27-ess#stock">Ajuster</a>
+                    </div>
+                  </article>
+
+                  <!-- Alerte seuil bas Calendrier 2027 -->
+                  <article class="stock-item stock-item--low">
+                    <div class="stock-item-top">
+                      <div>
+                        <h4 class="stock-title">Calendrier 2027 — Seuil bas: 4 restants</h4>
+                        <p class="stock-sku">Calendrier 2027 — Botanique · SKU CAL27-BOT</p>
+                      </div>
+                      <span class="status-badge status-badge--preorder">Alerte ≤ 5</span>
+                    </div>
+                    <p class="stock-note tabular">
+                      Mode <strong>CLASSIQUE</strong> · 4 en stock physique (dont 1 réservation TTL 10 min en cours).
+                    </p>
+                    <div class="stock-actions">
+                      <a class="btn btn--outline btn--sm" href="/admin/produits/cal27-bot">Saisir un réapprovisionnement</a>
+                    </div>
+                  </article>
+                </div>
+              </section>
+
+              <!-- Panneau Bannières & Aperçu vitrine -->
+              <section class="panel-card" aria-label="Bannières et pages fixes">
+                <div class="panel-head">
+                  <div>
+                    <h3 class="panel-title">Bannière Hero (Brouillon avec aperçu)</h3>
+                    <p class="panel-sub">Gabarit fixe éditable sans développeur</p>
+                  </div>
+                  <a class="btn btn--outline btn--sm" href="/admin/contenu">Éditer →</a>
+                </div>
+
+                <div class="side-body">
+                  <div class="preview-box">
+                    <div class="preview-mode-bar">
+                      <span>Mode prévisualisation — non publié</span>
+                      <span class="preview-channel">Desktop &amp; Mobile</span>
+                    </div>
+                    <div class="preview-inner">
+                      <div class="preview-tag-row">
+                        <span class="draft-pill">Brouillon · Aperçu prêt</span>
+                        <span class="preview-channel">Texte alt renseigné</span>
+                      </div>
+                      <p class="preview-hero-title">Agendas 2027 en stock — Expédition immédiate</p>
+                      <p class="preview-hero-sub">Illustrations faites à la main · Retrait offert à Toulouse</p>
+                    </div>
+                  </div>
+
+                  <div class="stock-actions">
+                    <a class="btn btn--outline btn--sm" href="/admin/contenu#apercu-hero">Aperçu grand format</a>
+                    <button class="btn btn--gold btn--sm btn--pill" type="button">Publier la bannière</button>
+                  </div>
+
+                  <div class="content-meta-list">
+                    <div class="content-meta-row">
+                      <span><span class="mini-swatch" aria-hidden="true"></span>Bandeau annonce haut de page</span>
+                      <span style="font-weight:700;color:var(--ink-primary);">Actif</span>
+                    </div>
+                    <div class="content-meta-row">
+                      <span>Pages fixes (À propos, FAQ, Contact, CGV, RGPD)</span>
+                      <span style="font-weight:700;color:var(--ink-primary);">5 publiées</span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

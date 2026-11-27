@@ -1,0 +1,1410 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>chlorophyll — Écran clé : Accueil mobile &amp; Tiroir panier (Direction B)</title>
+  <style>
+    /* ==========================================================================
+       KEY SCREEN MOCKUP — ACCUEIL MOBILE & TIROIR PANIER (DIRECTION B)
+       Offline self-contained · Inline CSS only · Zero JS · Zero network requests
+
+       GOVERNING SPINE SECTIONS:
+       - DESIGN.md
+         · Brand & Style (Galerie Épure & Or Brossé · Direction B — Vitrine Instagram Rythmée)
+         · Colors (surface-base #FFFFFF, surface-card #FAF9F7, ink-primary #18181B,
+           ink-secondary #52525B, accent-gold #7E5E16 / #FFFFFF, accent-foil #C5A049,
+           blush-soft #FBF0F2 / #6B3541 / #EBD5DA, border-hairline #E4E2DD,
+           status-preorder #6E4F0E / #FAF3E1, status-unavail #52525B / #F1F0EE)
+         · Typography (Cormorant Garamond 600/700 + DM Sans 400/600/700 + system fallbacks;
+           tabular-nums on all prices, discounts, totals, counts)
+         · Layout & Spacing (mobile < 640px: margin 12px, gutter 8px, 2-col product grid)
+         · Elevation & Depth (1px mineral hairline, Sheet backdrop rgba(24,24,27,0.35),
+           Sheet shadow -8px 0 24px rgba(24,24,27,0.14), prefers-reduced-motion: reduce)
+         · Shapes (sm 6px, md 8px, lg 12px, xl 14px, drawer top-left 16px, full 9999px)
+         · Components (bandeau-annonce, barre-navigation-vitrine, barre-categories-pilules,
+           banniere-hero, encarts-promotionnels, carte-produit, badge-etat-produit,
+           tiroir-panier)
+       - EXPERIENCE.md
+         · Information Architecture (Accueil `/`, Tiroir panier `Sheet` global)
+         · Voice and Tone (vouvoiement chaleureux artisanal, aucune fausse urgence)
+         · Component Patterns (bandeau-annonce, barre-navigation-vitrine,
+           barre-categories-pilules, banniere-hero, encarts-promotionnels,
+           carte-produit, badge-etat-produit, tiroir-panier)
+         · State Patterns (Produit En stock, Produit Précommande, Temporairement indisponible,
+           Code promo valide BIENVENUE10)
+         · Accessibility Floor (WCAG 2.2 AA, cibles tactiles >= 44x44px, prefers-reduced-motion)
+         · Key Flows (Flow 1 étapes 1-3 : découverte Accueil -> précommande -> Tiroir panier
+           avec BIENVENUE10 ; Flow 2 étape 2 : carte Temporairement indisponible)
+       ========================================================================== */
+
+    :root {
+      /* DESIGN.md · Colors */
+      --surface-base: #FFFFFF;
+      --surface-card: #FAF9F7;
+      --ink-primary: #18181B;
+      --ink-secondary: #52525B;
+      --accent-gold: #7E5E16;
+      --accent-gold-ink: #FFFFFF;
+      --accent-foil: #C5A049;
+      --blush-soft: #FBF0F2;
+      --blush-ink: #6B3541;
+      --blush-border: #EBD5DA;
+      --border-hairline: #E4E2DD;
+      --status-preorder-bg: #FAF3E1;
+      --status-preorder: #6E4F0E;
+      --status-unavail-bg: #F1F0EE;
+      --status-unavail: #52525B;
+
+      /* DESIGN.md · Typography (sans requête réseau) */
+      --font-serif: "Cormorant Garamond", Georgia, "Iowan Old Style", "Times New Roman", serif;
+      --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+      /* DESIGN.md · Shapes */
+      --rounded-xs: 4px;
+      --rounded-sm: 6px;
+      --rounded-md: 8px;
+      --rounded-lg: 12px;
+      --rounded-xl: 14px;
+      --rounded-full: 9999px;
+
+      /* DESIGN.md · Spacing */
+      --sp-1: 4px;
+      --sp-2: 8px;
+      --sp-3: 12px;
+      --sp-4: 16px;
+      --sp-5: 20px;
+      --sp-6: 24px;
+      --sp-8: 32px;
+
+      /* Studio board backdrop */
+      --studio-bg: #F2F1EE;
+      --studio-ink: #18181B;
+      --studio-muted: #52525B;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      margin: 0;
+      padding: var(--sp-6) var(--sp-4) 56px;
+      background-color: var(--studio-bg);
+      color: var(--studio-ink);
+      font-family: var(--font-sans);
+      line-height: 1.45;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button {
+      font-family: inherit;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--ink-primary);
+      outline-offset: 2px;
+    }
+
+    /* ==========================================================================
+       PRESENTATION BOARD SHELL
+       ========================================================================== */
+    .board {
+      max-width: 920px;
+      margin: 0 auto;
+    }
+
+    .board-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: var(--sp-3) var(--sp-6);
+      padding-bottom: var(--sp-4);
+      margin-bottom: var(--sp-6);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .board-kicker {
+      margin: 0 0 var(--sp-1);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--studio-muted);
+    }
+
+    .board-title {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: clamp(22px, 2.5vw, 28px);
+      font-weight: 600;
+      line-height: 1.18;
+      letter-spacing: -0.015em;
+      color: var(--ink-primary);
+    }
+
+    .board-subtitle {
+      margin: var(--sp-1) 0 0;
+      font-size: 13px;
+      color: var(--studio-muted);
+      max-width: 68ch;
+    }
+
+    .board-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--sp-2);
+      padding: 6px var(--sp-3);
+      background-color: var(--surface-base);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-full);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      white-space: nowrap;
+    }
+
+    .frames-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: var(--sp-8);
+      justify-items: center;
+      align-items: start;
+    }
+
+    @media (min-width: 840px) {
+      .frames-grid {
+        grid-template-columns: repeat(2, auto);
+        justify-content: center;
+        gap: var(--sp-8);
+      }
+    }
+
+    .frame-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 100%;
+      max-width: 387px;
+    }
+
+    .screen-caption {
+      width: 375px;
+      max-width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin: 0 0 var(--sp-2);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--studio-muted);
+    }
+
+    .screen-caption-sub {
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      text-transform: none;
+      color: var(--ink-secondary);
+    }
+
+    /* ==========================================================================
+       375PX MOBILE DEVICE FRAME
+       Inner viewport = 375px exact (+ 6px bezel per side = 387px outer)
+       ========================================================================== */
+    .phone-frame {
+      width: 387px;
+      max-width: 100%;
+      background-color: var(--surface-base);
+      color: var(--ink-primary);
+      border-radius: 30px;
+      border: 6px solid #262523;
+      box-shadow: 0 16px 36px rgba(24, 24, 27, 0.11), 0 2px 6px rgba(24, 24, 27, 0.06);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .phone-frame--drawer {
+      min-height: 924px;
+      position: relative;
+      background-color: var(--surface-base);
+    }
+
+    .phone-statusbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 26px;
+      padding: 0 var(--sp-4);
+      background-color: var(--surface-base);
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-primary);
+      flex-shrink: 0;
+      position: relative;
+      z-index: 3;
+    }
+
+    .phone-notch {
+      width: 68px;
+      height: 13px;
+      background-color: #262523;
+      border-radius: var(--rounded-full);
+    }
+
+    .statusbar-icons {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    /* ==========================================================================
+       SCREEN A — ACCUEIL (DIRECTION B — VITRINE INSTAGRAM RYTHMÉE)
+       ========================================================================== */
+
+    /* bandeau-annonce */
+    .bandeau-annonce {
+      display: block;
+      width: 100%;
+      min-height: 28px;
+      padding: var(--sp-1) var(--sp-3);
+      background-color: var(--blush-soft);
+      color: var(--blush-ink);
+      font-family: var(--font-sans);
+      font-size: 10.5px;
+      font-weight: 600;
+      line-height: 1.35;
+      letter-spacing: 0.01em;
+      text-align: center;
+    }
+
+    /* barre-navigation-vitrine */
+    .barre-navigation-vitrine {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 50px;
+      padding: 0 var(--sp-1);
+      background-color: var(--surface-base);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .nav-left {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .nav-right {
+      display: flex;
+      align-items: center;
+      gap: 0;
+    }
+
+    .nav-icon-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 44px;
+      height: 44px;
+      border-radius: var(--rounded-md);
+      color: var(--ink-primary);
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      padding: 0;
+      transition: background-color 200ms ease-out;
+    }
+
+    .nav-icon-btn:hover {
+      background-color: var(--surface-card);
+    }
+
+    .brand-wordmark {
+      font-family: var(--font-serif);
+      font-size: 19px;
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -0.02em;
+      color: var(--ink-primary);
+    }
+
+    .bag-badge {
+      position: absolute;
+      top: 6px;
+      right: 5px;
+      min-width: 16px;
+      height: 16px;
+      padding: 0 4px;
+      border-radius: var(--rounded-full);
+      background-color: var(--accent-gold);
+      color: var(--accent-gold-ink);
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 16px;
+      font-variant-numeric: tabular-nums;
+      text-align: center;
+    }
+
+    /* barre-categories-pilules */
+    .barre-categories-pilules {
+      display: flex;
+      align-items: center;
+      gap: var(--sp-2);
+      padding: var(--sp-2) var(--sp-3);
+      background-color: var(--surface-base);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .barre-categories-pilules::-webkit-scrollbar {
+      display: none;
+    }
+
+    .cat-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 36px;
+      padding: 6px var(--sp-3);
+      border-radius: var(--rounded-full);
+      border: 1px solid var(--border-hairline);
+      background-color: var(--surface-base);
+      color: var(--ink-secondary);
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.2;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+      transition: border-color 200ms ease-out, background-color 200ms ease-out;
+    }
+
+    .cat-pill:hover {
+      border-color: var(--ink-primary);
+    }
+
+    .cat-pill--active {
+      background-color: var(--ink-primary);
+      border-color: var(--ink-primary);
+      color: var(--surface-base);
+    }
+
+    /* banniere-hero */
+    .banniere-hero {
+      margin: 2px var(--sp-3) var(--sp-3);
+      padding: var(--sp-3);
+      display: grid;
+      grid-template-columns: 1fr 88px;
+      gap: var(--sp-3);
+      align-items: center;
+      background-color: var(--surface-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-xl);
+      box-shadow: 0 1px 2px rgba(24, 24, 27, 0.04);
+    }
+
+    .hero-title {
+      margin: 0 0 var(--sp-1);
+      font-family: var(--font-serif);
+      font-size: 20px;
+      font-weight: 600;
+      line-height: 1.14;
+      letter-spacing: -0.015em;
+      color: var(--ink-primary);
+    }
+
+    .hero-sub {
+      margin: 0 0 var(--sp-3);
+      font-size: 12px;
+      line-height: 1.38;
+      color: var(--ink-secondary);
+    }
+
+    .hero-cta {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 36px;
+      padding: 7px 14px;
+      background-color: var(--accent-gold);
+      color: var(--accent-gold-ink);
+      border-radius: var(--rounded-full);
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.2;
+      transition: opacity 200ms ease-out;
+    }
+
+    .hero-visual {
+      width: 88px;
+      height: 100px;
+      border-radius: 10px;
+      background: linear-gradient(155deg, var(--blush-soft) 0%, var(--surface-base) 100%);
+      border: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* encarts-promotionnels */
+    .encarts-promotionnels {
+      padding: 0 var(--sp-3) var(--sp-3);
+    }
+
+    .promos-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--sp-2);
+    }
+
+    .promo-tile {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: var(--sp-2) 6px;
+      background-color: var(--surface-base);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-lg);
+      box-shadow: 0 1px 2px rgba(24, 24, 27, 0.04);
+      transition: transform 200ms ease-out, border-color 200ms ease-out;
+    }
+
+    .promo-tile--highlight {
+      background-color: var(--blush-soft);
+      border-color: var(--blush-border);
+    }
+
+    .promo-thumb-ring {
+      width: 36px;
+      height: 36px;
+      border-radius: var(--rounded-full);
+      padding: 2px;
+      border: 1.5px solid var(--accent-foil);
+      background-color: var(--surface-base);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: var(--sp-1);
+    }
+
+    .promo-label {
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.22;
+      color: var(--ink-primary);
+    }
+
+    .promo-tile--highlight .promo-label {
+      color: var(--blush-ink);
+    }
+
+    /* Grille catalogue 2 colonnes */
+    .catalog-section {
+      padding: 0 var(--sp-3) var(--sp-4);
+    }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: var(--sp-2);
+    }
+
+    .section-title {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: 16px;
+      font-weight: 600;
+      line-height: 1.25;
+      letter-spacing: -0.01em;
+      color: var(--ink-primary);
+    }
+
+    .section-count {
+      padding: 2px 8px;
+      border-radius: var(--rounded-full);
+      background-color: var(--surface-card);
+      border: 1px solid var(--border-hairline);
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-secondary);
+    }
+
+    .product-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--sp-2);
+    }
+
+    /* carte-produit */
+    .carte-produit {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-width: 0;
+      background-color: var(--surface-base);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-lg);
+      padding: var(--sp-2);
+      box-shadow: 0 1px 2px rgba(24, 24, 27, 0.04);
+    }
+
+    .product-thumb {
+      position: relative;
+      aspect-ratio: 4 / 5;
+      width: 100%;
+      border-radius: var(--rounded-md);
+      background-color: var(--surface-card);
+      margin-bottom: var(--sp-2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .product-thumb--unavail svg {
+      opacity: 0.7;
+    }
+
+    .thumb-badge-overlay {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      right: 6px;
+      z-index: 1;
+    }
+
+    /* badge-etat-produit */
+    .badge-etat-produit {
+      display: inline-block;
+      max-width: 100%;
+      padding: 3px 7px;
+      border-radius: var(--rounded-sm);
+      font-family: var(--font-sans);
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1.25;
+      letter-spacing: 0.01em;
+    }
+
+    .badge-instock {
+      background-color: var(--surface-card);
+      color: var(--ink-primary);
+      border: 1px solid var(--border-hairline);
+    }
+
+    .badge-preorder {
+      background-color: var(--status-preorder-bg);
+      color: var(--status-preorder);
+    }
+
+    .badge-unavail {
+      background-color: var(--status-unavail-bg);
+      color: var(--status-unavail);
+    }
+
+    .product-title {
+      margin: 0 0 var(--sp-1);
+      font-family: var(--font-serif);
+      font-size: 13.5px;
+      font-weight: 600;
+      line-height: 1.24;
+      color: var(--ink-primary);
+    }
+
+    .product-prices {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: var(--sp-2);
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .price-current {
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .price-old {
+      font-size: 12px;
+      color: var(--ink-secondary);
+      text-decoration: line-through;
+    }
+
+    .btn-cta-card {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      min-height: 38px;
+      padding: 7px var(--sp-2);
+      border-radius: var(--rounded-md);
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.2;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: opacity 200ms ease-out;
+    }
+
+    .btn-cta-gold {
+      background-color: var(--accent-gold);
+      color: var(--accent-gold-ink);
+    }
+
+    .btn-cta-disabled {
+      background-color: var(--status-unavail-bg);
+      color: var(--status-unavail);
+      border-color: var(--border-hairline);
+      cursor: not-allowed;
+    }
+
+    /* ==========================================================================
+       SCREEN B — TIROIR PANIER (SHEET OPEN)
+       ========================================================================== */
+    .drawer-stage {
+      position: relative;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Fond vitrine assombrie visible sur la frange gauche du tiroir */
+    .drawer-underlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.48;
+      filter: blur(0.4px);
+    }
+
+    .drawer-backdrop {
+      position: absolute;
+      inset: 0;
+      background-color: rgba(24, 24, 27, 0.35);
+      z-index: 1;
+    }
+
+    /* tiroir-panier (shadcn Sheet latéral) */
+    .tiroir-panier {
+      position: relative;
+      z-index: 2;
+      margin-left: 24px;
+      flex: 1;
+      background-color: var(--surface-base);
+      color: var(--ink-primary);
+      border-radius: 16px 0 0 0;
+      border-left: 1px solid var(--border-hairline);
+      box-shadow: -8px 0 24px rgba(24, 24, 27, 0.14);
+      padding: var(--sp-4);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: var(--sp-4);
+    }
+
+    .drawer-main {
+      display: flex;
+      flex-direction: column;
+      gap: var(--sp-3);
+    }
+
+    .drawer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: var(--sp-2);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .drawer-title {
+      margin: 0;
+      display: flex;
+      align-items: center;
+      gap: var(--sp-2);
+      font-family: var(--font-serif);
+      font-size: 18px;
+      font-weight: 600;
+      line-height: 1.25;
+      color: var(--ink-primary);
+    }
+
+    .drawer-count-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 7px;
+      border-radius: var(--rounded-full);
+      background-color: var(--blush-soft);
+      color: var(--blush-ink);
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .drawer-close {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 44px;
+      height: 44px;
+      margin-right: -10px;
+      border-radius: var(--rounded-md);
+      border: none;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-size: 20px;
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    /* Ligne article panier */
+    .drawer-item {
+      display: grid;
+      grid-template-columns: 56px 1fr;
+      gap: var(--sp-3);
+      padding: var(--sp-3);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-lg);
+      background-color: var(--surface-base);
+    }
+
+    .drawer-item-thumb {
+      width: 56px;
+      height: 68px;
+      border-radius: var(--rounded-md);
+      background-color: var(--surface-card);
+      border: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .drawer-item-body {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .drawer-item-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--sp-2);
+    }
+
+    .drawer-item-name {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: 14.5px;
+      font-weight: 600;
+      line-height: 1.25;
+      color: var(--ink-primary);
+    }
+
+    .drawer-remove-btn {
+      padding: 2px 4px;
+      border: none;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-size: 11.5px;
+      text-decoration: underline;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .drawer-item-badge {
+      display: inline-block;
+      align-self: flex-start;
+      padding: 3px 7px;
+      border-radius: var(--rounded-sm);
+      background-color: var(--status-preorder-bg);
+      color: var(--status-preorder);
+      font-size: 10.5px;
+      font-weight: 700;
+      line-height: 1.25;
+    }
+
+    .drawer-item-bottom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--sp-2);
+      margin-top: 2px;
+    }
+
+    .qty-stepper {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-md);
+      background-color: var(--surface-base);
+      height: 34px;
+      overflow: hidden;
+    }
+
+    .qty-btn {
+      width: 30px;
+      height: 32px;
+      border: none;
+      background: transparent;
+      color: var(--ink-primary);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .qty-value {
+      min-width: 24px;
+      text-align: center;
+      font-size: 12.5px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-primary);
+    }
+
+    .drawer-item-price {
+      font-size: 14px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-primary);
+    }
+
+    /* champ-code-promo */
+    .promo-block {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .promo-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .champ-code-promo {
+      display: flex;
+      gap: var(--sp-2);
+      align-items: stretch;
+    }
+
+    .promo-input {
+      flex: 1;
+      min-width: 0;
+      min-height: 44px;
+      padding: 8px var(--sp-3);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-md);
+      background-color: var(--surface-base);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+
+    .promo-apply {
+      flex-shrink: 0;
+      min-height: 44px;
+      padding: 8px var(--sp-3);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--rounded-md);
+      background-color: var(--surface-card);
+      color: var(--ink-primary);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .promo-applied-msg {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--sp-2);
+      padding: 6px 10px;
+      border-radius: var(--rounded-sm);
+      background-color: var(--status-preorder-bg);
+      color: var(--status-preorder);
+      font-size: 11.5px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Récapitulatif sous-total & retrait Toulouse */
+    .drawer-totals {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: var(--sp-3);
+      border-radius: var(--rounded-lg);
+      background-color: var(--surface-card);
+      border: 1px solid var(--border-hairline);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .total-line {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: var(--sp-2);
+      font-size: 13px;
+      color: var(--ink-secondary);
+    }
+
+    .total-line--discount {
+      color: var(--status-preorder);
+      font-weight: 600;
+    }
+
+    .total-line--main {
+      padding-top: 6px;
+      margin-top: 2px;
+      border-top: 1px solid var(--border-hairline);
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .toulouse-reminder {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--sp-2);
+      padding: var(--sp-2) var(--sp-3);
+      border-radius: var(--rounded-md);
+      background-color: var(--blush-soft);
+      border: 1px solid var(--blush-border);
+      color: var(--blush-ink);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .drawer-preorder-note {
+      padding: 10px var(--sp-3);
+      border-radius: var(--rounded-md);
+      background-color: var(--status-preorder-bg);
+      color: var(--status-preorder);
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.4;
+    }
+
+    .drawer-footer {
+      display: flex;
+      flex-direction: column;
+      gap: var(--sp-2);
+      padding-top: var(--sp-2);
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    .drawer-tax-note {
+      margin: 0;
+      text-align: center;
+      font-size: 11.5px;
+      color: var(--ink-secondary);
+    }
+
+    .drawer-checkout-cta {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      min-height: 46px;
+      padding: 12px var(--sp-4);
+      border-radius: var(--rounded-full);
+      background-color: var(--accent-gold);
+      color: var(--accent-gold-ink);
+      font-size: 14px;
+      font-weight: 600;
+      border: none;
+      cursor: pointer;
+      transition: opacity 200ms ease-out;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0ms !important;
+        animation-duration: 0ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="board">
+    <header class="board-header">
+      <div>
+        <p class="board-kicker">chlorophyll · Écran clé 1 · Mobile 375 px</p>
+        <h1 class="board-title">Accueil (Direction B) &amp; Tiroir panier ouvert</h1>
+        <p class="board-subtitle">
+          Vitrine Instagram Rythmée : entrée directe sur les collections, badges d'état stock/précommande et révision express au tiroir panier avec code <strong>BIENVENUE10</strong>.
+        </p>
+      </div>
+      <div class="board-pill">Galerie Épure &amp; Or Brossé · Direction B</div>
+    </header>
+
+    <section class="frames-grid" aria-label="Maquettes Accueil mobile et Tiroir panier">
+      <!-- ==================================================================
+           FRAME A : ACCUEIL (DIRECTION B — VITRINE INSTAGRAM RYTHMÉE)
+           ================================================================== -->
+      <div class="frame-col">
+        <p class="screen-caption">
+          <span>A · Accueil boutique (/)</span>
+          <span class="screen-caption-sub">375 px · Direction B</span>
+        </p>
+
+        <div class="phone-frame" role="region" aria-label="Accueil mobile chlorophyll">
+          <div class="phone-statusbar">
+            <span>9:41</span>
+            <span class="phone-notch" aria-hidden="true"></span>
+            <span class="statusbar-icons" aria-hidden="true">5G · 100%</span>
+          </div>
+
+          <a class="bandeau-annonce" href="#collection">
+            Précommandes 2027 ouvertes · Retrait à l'atelier (Toulouse) offert
+          </a>
+
+          <header class="barre-navigation-vitrine">
+            <div class="nav-left">
+              <button class="nav-icon-btn" type="button" aria-label="Ouvrir le menu">
+                <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+                  <line x1="2.5" y1="5" x2="15.5" y2="5" />
+                  <line x1="2.5" y1="9" x2="15.5" y2="9" />
+                  <line x1="2.5" y1="13" x2="15.5" y2="13" />
+                </svg>
+              </button>
+              <span class="brand-wordmark">chlorophyll</span>
+            </div>
+
+            <div class="nav-right">
+              <button class="nav-icon-btn" type="button" aria-label="Rechercher dans la boutique">
+                <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                  <circle cx="8" cy="8" r="5" />
+                  <line x1="11.8" y1="11.8" x2="15.5" y2="15.5" stroke-linecap="round" />
+                </svg>
+              </button>
+              <button class="nav-icon-btn" type="button" aria-label="Mon compte">
+                <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                  <circle cx="9" cy="6" r="3" />
+                  <path d="M3.5 15.2c1-2.5 3-3.7 5.5-3.7s4.5 1.2 5.5 3.7" stroke-linecap="round" />
+                </svg>
+              </button>
+              <button class="nav-icon-btn" type="button" aria-label="Ouvrir votre panier (1 article)">
+                <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3.5 6.2h11l-.9 8.8H4.4L3.5 6.2z" />
+                  <path d="M6.2 6.2V4.8a2.8 2.8 0 0 1 5.6 0v1.4" />
+                </svg>
+                <span class="bag-badge">1</span>
+              </button>
+            </div>
+          </header>
+
+          <nav class="barre-categories-pilules" aria-label="Catégories de la boutique">
+            <a class="cat-pill cat-pill--active" href="#collection" aria-current="page">Tout voir</a>
+            <a class="cat-pill" href="#agendas">Agendas 2027</a>
+            <a class="cat-pill" href="#calendriers">Calendriers</a>
+            <a class="cat-pill" href="#offres">Offres</a>
+            <a class="cat-pill" href="#accessoires">Accessoires</a>
+          </nav>
+
+          <section class="banniere-hero" aria-label="Collection 2027">
+            <div>
+              <h2 class="hero-title">Agendas &amp; Calendriers 2027</h2>
+              <p class="hero-sub">Illustrations peintes et dessinées à la main, éditées en petites séries.</p>
+              <a class="hero-cta" href="#collection">Découvrir la collection</a>
+            </div>
+            <div class="hero-visual" aria-hidden="true">
+              <svg width="70" height="80" viewBox="0 0 70 80" fill="none">
+                <rect x="8" y="10" width="36" height="54" rx="4" fill="#FFFFFF" stroke="#C5A049" stroke-width="1.4" />
+                <rect x="26" y="18" width="36" height="52" rx="4" fill="#FAF3E1" stroke="#7E5E16" stroke-width="1.2" />
+                <line x1="33" y1="18" x2="33" y2="70" stroke="#C5A049" stroke-width="1" />
+                <circle cx="46" cy="42" r="8" fill="#FBF0F2" stroke="#6B3541" stroke-width="0.9" />
+                <path d="M46 37v10M41 42h10" stroke="#7E5E16" stroke-width="1" stroke-linecap="round" />
+              </svg>
+            </div>
+          </section>
+
+          <section class="encarts-promotionnels" aria-label="Accès rapides et offres">
+            <div class="promos-row">
+              <a class="promo-tile" href="#agendas">
+                <span class="promo-thumb-ring" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#7E5E16" stroke-width="1.4">
+                    <rect x="3.5" y="2.5" width="9" height="11" rx="1.5" />
+                    <line x1="6" y1="2.5" x2="6" y2="13.5" />
+                  </svg>
+                </span>
+                <span class="promo-label">Agendas 2027</span>
+              </a>
+              <a class="promo-tile" href="#calendriers">
+                <span class="promo-thumb-ring" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#7E5E16" stroke-width="1.4">
+                    <rect x="2.5" y="3.5" width="11" height="10" rx="1.5" />
+                    <line x1="2.5" y1="6.5" x2="13.5" y2="6.5" />
+                  </svg>
+                </span>
+                <span class="promo-label">Calendriers d'art</span>
+              </a>
+              <a class="promo-tile promo-tile--highlight" href="#offres">
+                <span class="promo-thumb-ring" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#6B3541" stroke-width="1.4">
+                    <path d="M8 2.8l1.4 2.8 3.1.5-2.3 2.2.5 3.1L8 9.9l-2.7 1.5.5-3.1-2.3-2.2 3.1-.5L8 2.8z" />
+                  </svg>
+                </span>
+                <span class="promo-label">Offres de lancement</span>
+              </a>
+            </div>
+          </section>
+
+          <section class="catalog-section" id="collection" aria-label="Sélection de la boutique">
+            <div class="section-head">
+              <h3 class="section-title">En vitrine maintenant</h3>
+              <span class="section-count">4 créations</span>
+            </div>
+
+            <div class="product-grid">
+              <!-- Carte 1 : Précommande -->
+              <article class="carte-produit">
+                <div>
+                  <div class="product-thumb" aria-hidden="true">
+                    <div class="thumb-badge-overlay">
+                      <span class="badge-etat-produit badge-preorder">Précommande · Mi-déc.</span>
+                    </div>
+                    <svg width="86" height="104" viewBox="0 0 86 104" fill="none" style="margin-top: 14px;">
+                      <rect x="16" y="10" width="54" height="80" rx="5" fill="#FAF3E1" stroke="#C5A049" stroke-width="1.4" />
+                      <line x1="25" y1="10" x2="25" y2="90" stroke="#E4E2DD" stroke-width="1.2" />
+                      <path d="M55 90v9l-4.5-3.2L46 99v-9" fill="#7E5E16" />
+                      <circle cx="48" cy="40" r="10" fill="#FBF0F2" stroke="#C5A049" stroke-width="1" />
+                      <text x="48" y="64" text-anchor="middle" font-family="Georgia, serif" font-size="10.5" font-weight="600" fill="#6E4F0E">2027</text>
+                    </svg>
+                  </div>
+                  <h4 class="product-title">Agenda 2027 — L'Essentiel</h4>
+                  <div class="product-prices">
+                    <span class="price-current">29,00 €</span>
+                  </div>
+                </div>
+                <button class="btn-cta-card btn-cta-gold" type="button">Précommander</button>
+              </article>
+
+              <!-- Carte 2 : Temporairement indisponible -->
+              <article class="carte-produit">
+                <div>
+                  <div class="product-thumb product-thumb--unavail" aria-hidden="true">
+                    <div class="thumb-badge-overlay">
+                      <span class="badge-etat-produit badge-unavail">Temporairement indisponible</span>
+                    </div>
+                    <svg width="86" height="104" viewBox="0 0 86 104" fill="none" style="margin-top: 22px;">
+                      <rect x="14" y="12" width="58" height="76" rx="4" fill="#FFFFFF" stroke="#D4D2CC" stroke-width="1.3" />
+                      <line x1="14" y1="29" x2="72" y2="29" stroke="#E4E2DD" />
+                      <path d="M43 72V44M43 61c-7-2.6-11-6.5-12.5-12 7 1.3 11 5 12.5 12zm0-5.5c7-2.6 11-6.5 12.5-12-7 1.3-11 5-12.5 12z" stroke="#52525B" stroke-width="1.3" fill="#F1F0EE" />
+                    </svg>
+                  </div>
+                  <h4 class="product-title">Calendrier 2027 — Botanique</h4>
+                  <div class="product-prices">
+                    <span class="price-current">24,00 €</span>
+                    <span class="price-old">28,00 €</span>
+                  </div>
+                </div>
+                <button class="btn-cta-card btn-cta-disabled" type="button" disabled>Indisponible</button>
+              </article>
+
+              <!-- Carte 3 : En stock -->
+              <article class="carte-produit">
+                <div>
+                  <div class="product-thumb" aria-hidden="true">
+                    <div class="thumb-badge-overlay">
+                      <span class="badge-etat-produit badge-instock">En stock</span>
+                    </div>
+                    <svg width="86" height="104" viewBox="0 0 86 104" fill="none" style="margin-top: 12px;">
+                      <rect x="14" y="20" width="58" height="62" rx="4" fill="#FFFFFF" stroke="#C5A049" stroke-width="1.3" />
+                      <line x1="43" y1="20" x2="43" y2="82" stroke="#E4E2DD" stroke-width="1.2" />
+                      <line x1="20" y1="36" x2="37" y2="36" stroke="#C5A049" stroke-width="1.2" />
+                      <line x1="20" y1="45" x2="37" y2="45" stroke="#E4E2DD" stroke-width="1.2" />
+                      <line x1="49" y1="36" x2="66" y2="36" stroke="#C5A049" stroke-width="1.2" />
+                      <line x1="49" y1="45" x2="66" y2="45" stroke="#E4E2DD" stroke-width="1.2" />
+                    </svg>
+                  </div>
+                  <h4 class="product-title">Semainier 2027 — Atelier Lin</h4>
+                  <div class="product-prices">
+                    <span class="price-current">19,00 €</span>
+                  </div>
+                </div>
+                <button class="btn-cta-card btn-cta-gold" type="button">Ajouter au panier</button>
+              </article>
+
+              <!-- Carte 4 : En stock (Accessoire) -->
+              <article class="carte-produit">
+                <div>
+                  <div class="product-thumb" aria-hidden="true">
+                    <div class="thumb-badge-overlay">
+                      <span class="badge-etat-produit badge-instock">En stock</span>
+                    </div>
+                    <svg width="86" height="104" viewBox="0 0 86 104" fill="none" style="margin-top: 12px;">
+                      <rect x="31" y="14" width="24" height="74" rx="12" fill="#FBF0F2" stroke="#C5A049" stroke-width="1.4" />
+                      <path d="M43 70V34M43 56c-5-2-8-5-9-9 5 1 8 4 9 9zm0-6c5-2 8-5 9-9-5 1-8 4-9 9z" stroke="#7E5E16" stroke-width="1.2" fill="none" />
+                      <circle cx="43" cy="24" r="3" fill="#FFFFFF" stroke="#C5A049" stroke-width="1" />
+                    </svg>
+                  </div>
+                  <h4 class="product-title">Marque-page doré — Herbier</h4>
+                  <div class="product-prices">
+                    <span class="price-current">12,00 €</span>
+                  </div>
+                </div>
+                <button class="btn-cta-card btn-cta-gold" type="button">Ajouter au panier</button>
+              </article>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- ==================================================================
+           FRAME B : TIROIR PANIER (SHEET OPEN)
+           ================================================================== -->
+      <div class="frame-col">
+        <p class="screen-caption">
+          <span>B · Tiroir panier (Sheet ouvert)</span>
+          <span class="screen-caption-sub">375 px · Code BIENVENUE10</span>
+        </p>
+
+        <div class="phone-frame phone-frame--drawer" role="region" aria-label="Tiroir panier ouvert chlorophyll">
+          <div class="phone-statusbar">
+            <span>9:41</span>
+            <span class="phone-notch" aria-hidden="true"></span>
+            <span class="statusbar-icons" aria-hidden="true">5G · 100%</span>
+          </div>
+
+          <div class="drawer-stage">
+            <!-- Aperçu subtil de la boutique derrière le voile -->
+            <div class="drawer-underlay" aria-hidden="true">
+              <div class="bandeau-annonce">Précommandes 2027 ouvertes</div>
+              <div class="barre-navigation-vitrine">
+                <div class="nav-left">
+                  <span class="nav-icon-btn"></span>
+                  <span class="brand-wordmark">chlorophyll</span>
+                </div>
+              </div>
+              <div class="banniere-hero" style="margin-top: 12px;">
+                <div>
+                  <div class="hero-title">Agendas 2027</div>
+                </div>
+                <div class="hero-visual"></div>
+              </div>
+            </div>
+
+            <div class="drawer-backdrop" aria-hidden="true"></div>
+
+            <aside class="tiroir-panier" role="dialog" aria-modal="true" aria-labelledby="drawer-heading">
+              <div class="drawer-main">
+                <div class="drawer-head">
+                  <h2 class="drawer-title" id="drawer-heading">
+                    Votre panier
+                    <span class="drawer-count-pill">1</span>
+                  </h2>
+                  <button class="drawer-close" type="button" aria-label="Fermer le panier">×</button>
+                </div>
+
+                <!-- Ligne article -->
+                <article class="drawer-item">
+                  <div class="drawer-item-thumb" aria-hidden="true">
+                    <svg width="34" height="44" viewBox="0 0 34 44" fill="none">
+                      <rect x="4" y="3" width="26" height="38" rx="3" fill="#FAF3E1" stroke="#C5A049" stroke-width="1.2" />
+                      <line x1="10" y1="3" x2="10" y2="41" stroke="#E4E2DD" />
+                      <circle cx="20" cy="20" r="4.5" fill="#FBF0F2" stroke="#C5A049" stroke-width="0.9" />
+                    </svg>
+                  </div>
+                  <div class="drawer-item-body">
+                    <div class="drawer-item-top">
+                      <h3 class="drawer-item-name">Agenda 2027 — L'Essentiel</h3>
+                      <button class="drawer-remove-btn" type="button">Retirer</button>
+                    </div>
+                    <span class="drawer-item-badge">
+                      Précommande · Expédition estimée mi-décembre
+                    </span>
+                    <div class="drawer-item-bottom">
+                      <div class="qty-stepper" aria-label="Quantité">
+                        <button class="qty-btn" type="button" aria-label="Diminuer la quantité">−</button>
+                        <span class="qty-value">1</span>
+                        <button class="qty-btn" type="button" aria-label="Augmenter la quantité">+</button>
+                      </div>
+                      <span class="drawer-item-price">29,00 €</span>
+                    </div>
+                  </div>
+                </article>
+
+                <!-- Code promo -->
+                <div class="promo-block">
+                  <label class="promo-label" for="promo-code-input">Code promo</label>
+                  <div class="champ-code-promo">
+                    <input class="promo-input" id="promo-code-input" type="text" value="BIENVENUE10" readonly />
+                    <button class="promo-apply" type="button">Appliquer</button>
+                  </div>
+                  <div class="promo-applied-msg" role="status">
+                    <span>Code BIENVENUE10 appliqué (−10 %)</span>
+                    <span>−2,90 €</span>
+                  </div>
+                </div>
+
+                <!-- Totaux -->
+                <div class="drawer-totals">
+                  <div class="total-line">
+                    <span>Articles</span>
+                    <span>29,00 €</span>
+                  </div>
+                  <div class="total-line total-line--discount">
+                    <span>Remise BIENVENUE10</span>
+                    <span>−2,90 €</span>
+                  </div>
+                  <div class="total-line total-line--main">
+                    <span>Sous-total</span>
+                    <span>26,10 €</span>
+                  </div>
+                </div>
+
+                <!-- Rappel retrait Toulouse -->
+                <div class="toulouse-reminder">
+                  <span>Retrait à l'atelier (Toulouse) — Offert</span>
+                  <span>0,00 €</span>
+                </div>
+
+                <!-- Note précommande -->
+                <div class="drawer-preorder-note">
+                  Votre commande comporte une précommande (expédition estimée à partir de mi-décembre). Les frais de livraison (France, La Réunion ou international) sont calculés à l'étape suivante.
+                </div>
+              </div>
+
+              <footer class="drawer-footer">
+                <p class="drawer-tax-note">TVA non applicable, art. 293 B du CGI</p>
+                <button class="drawer-checkout-cta" type="button">Passer la commande</button>
+              </footer>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
