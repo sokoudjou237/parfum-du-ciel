@@ -76,6 +76,7 @@ context:
 - `engines.node` autorise `>=24.0.0` dans [package.json](../../package.json) pour compatibilité avec le poste local (`Node v24.20.0`), tout en conservant `.nvmrc` à `26.13.1`.
 - Seul le module actif `settings` a été créé sous `src/modules/` (les autres domaines seront créés dans leurs stories respectives sans dossiers vides prématurés).
 - Durcissement post-diff : gestion directe des rejets tardifs dans `pingDatabase` ([src/infra/db/index.ts](../../src/infra/db/index.ts)) et réutilisation de `resolveProxyDecision` dans le bloc `catch` de [src/proxy.ts](../../src/proxy.ts), couverts par [tests/unit/db-health.test.ts](../../tests/unit/db-health.test.ts) et [tests/unit/proxy.test.ts](../../tests/unit/proxy.test.ts).
+- Complément d'exploitation `AD-10` soldé en clôture de Story 1.1 : [Dockerfile](../../Dockerfile), [.dockerignore](../../.dockerignore), [scripts/docker-entrypoint.sh](../../scripts/docker-entrypoint.sh), [compose.yaml](../../compose.yaml), [.github/workflows/ci-build-ghcr.yml](../../.github/workflows/ci-build-ghcr.yml), [scripts/ops/setup-vps-swap.sh](../../scripts/ops/setup-vps-swap.sh) et [scripts/ops/backup-postgres-r2.sh](../../scripts/ops/backup-postgres-r2.sh) livrés et vérifiés ([tests/unit/ops-infra.test.ts](../../tests/unit/ops-infra.test.ts)).
 
 ## Spec Change Log
 

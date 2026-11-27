@@ -1,0 +1,15 @@
+node_modules
+.next
+.git
+.env
+.env.*
+!.env.example
+playwright-report
+test-results
+coverage
+_bmad
+_bmad-output
+.agents
+.claude
+*.tsbuildinfo
+.DS_Store

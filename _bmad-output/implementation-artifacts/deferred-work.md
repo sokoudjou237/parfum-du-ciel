@@ -1,3 +1,3 @@
-- source_spec: `/Users/loicsokoudjou/Documents/projets/comm/_bmad-output/implementation-artifacts/spec-1-1-initialisation-boutique-parfum-du-ciel.md`
-  summary: Livrer l'enveloppe d'exploitation Docker/Coolify v4.7 sur Hetzner CX23 (Dockerfile standalone + pré-boot drizzle-kit migrate, compose.yaml PostgreSQL 18.7, workflow CI GHCR, script swap 4 Go et script pg_dump 18.7 chiffré vers R2).
-  evidence: Découpé de la Story 1.1 pour maintenir la spécification applicative (Next.js 16, Drizzle store_settings, Design System et enveloppe vitrine) sous 1 600 tokens et isoler l'infrastructure de déploiement comme livrable indépendant.
+# Travail différé
+
+*(Aucune tâche différée en attente — l'enveloppe Docker/Coolify v4.7/CI/sauvegardes R2 a été livrée et soldée avec la Story 1.1.)*
