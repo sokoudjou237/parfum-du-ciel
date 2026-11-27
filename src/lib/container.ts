@@ -1,11 +1,14 @@
 import { cache } from 'react';
 import {
+  createPgCatalogRepository,
   createPgEditorialRepository,
+  createPgInventoryRepository,
   createPgRateLimitStore,
   createPgSettingsRepository,
 } from '@/infra/db';
 import { createReactPdfRenderer } from '@/infra/pdf/react-pdf-renderer';
 import { createResendEmailSender } from '@/infra/resend';
+import { createCatalogModule, type CatalogModule } from '@/modules/catalog';
 import {
   createEditorialModule,
   type EditorialModule,
@@ -14,6 +17,7 @@ import {
   type HomeShowcaseData,
   type StorefrontBanner,
 } from '@/modules/editorial';
+import { createInventoryModule, type InventoryModule } from '@/modules/inventory';
 import {
   createSettingsModule,
   type SettingsModule,
@@ -24,6 +28,8 @@ import type { EmailSender, PdfRenderer } from '@/ports';
 export interface AppContainer {
   settings: SettingsModule;
   editorial: EditorialModule;
+  inventory: InventoryModule;
+  catalog: CatalogModule;
   emailSender: EmailSender;
   pdfRenderer: PdfRenderer;
 }
@@ -83,11 +89,39 @@ export function getContainer(): AppContainer {
       baseEditorial.submitContactRequest(rawInput, clientIpKey),
   };
 
+  const inventory = createInventoryModule({
+    repository: createPgInventoryRepository(),
+  });
+
+  const baseCatalog = createCatalogModule({
+    repository: createPgCatalogRepository(),
+    inventory,
+  });
+
+  const getCachedCategories = withRequestCache(
+    async () => baseCatalog.listActiveCategories(),
+  );
+  const getCachedHomeCatalog = withRequestCache(
+    async (limit: number = 8) => baseCatalog.getHomeCatalog(limit),
+  );
+  const getCachedProductBySlug = withRequestCache(
+    async (slug: string) => baseCatalog.getProductBySlug(slug),
+  );
+
+  const catalog: CatalogModule = {
+    listActiveCategories: getCachedCategories,
+    getHomeCatalog: getCachedHomeCatalog,
+    getCollectionCatalog: (input) => baseCatalog.getCollectionCatalog(input),
+    getProductBySlug: getCachedProductBySlug,
+  };
+
   const pdfRenderer = createReactPdfRenderer();
 
   cachedContainer = {
     settings,
     editorial,
+    inventory,
+    catalog,
     emailSender,
     pdfRenderer,
   };

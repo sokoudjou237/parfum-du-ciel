@@ -15,6 +15,13 @@
       "when": 1795803954516,
       "tag": "0001_bouncy_layla_miller",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795807743898,
+      "tag": "0002_massive_pandemic",
+      "breakpoints": true
     }
   ]
 }

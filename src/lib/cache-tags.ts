@@ -3,4 +3,8 @@ export const CACHE_TAGS = {
   EDITORIAL_BANNERS: 'editorial-banners',
   EDITORIAL_PAGES: 'editorial-pages',
   editorialPage: (slug: string) => `editorial-page:${slug}`,
+  CATALOG_CATEGORIES: 'catalog-categories',
+  CATALOG_PRODUCTS: 'catalog-products',
+  catalogCollection: (slug: string) => `catalog-collection:${slug}`,
+  catalogProduct: (slug: string) => `catalog-product:${slug}`,
 } as const;

@@ -323,6 +323,12 @@ describe('editorial storefront UI components', () => {
             ],
           }),
         },
+        catalog: {
+          getHomeCatalog: vi.fn().mockResolvedValue({
+            categories: [],
+            products: [],
+          }),
+        },
       }),
     }));
 

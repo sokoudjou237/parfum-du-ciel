@@ -322,7 +322,7 @@ describe('editorial SQL migration, defaults & module behaviour', () => {
     };
 
     const orderByMock = vi.fn().mockResolvedValueOnce([sampleBanner]);
-    const limitMock = vi.fn().mockResolvedValueOnce([samplePage]).mockResolvedValueOnce([]);
+    const limitMock = vi.fn().mockResolvedValueOnce([samplePage]).mockResolvedValue([]);
     const whereMock = vi.fn(() => ({ orderBy: orderByMock, limit: limitMock }));
     const fromMock = vi.fn(() => ({ where: whereMock }));
     const selectMock = vi.fn(() => ({ from: fromMock }));
@@ -338,7 +338,9 @@ describe('editorial SQL migration, defaults & module behaviour', () => {
     >(() => ({
       returning: returningMock,
     }));
-    const onConflictDoNothingMock = vi.fn().mockResolvedValue(undefined);
+    const onConflictDoNothingMock = vi.fn(() => ({
+      returning: vi.fn().mockResolvedValue([{ id: 'seeded-id' }]),
+    }));
     const valuesMock = vi.fn<
       (arg?: Record<string, unknown>) => {
         onConflictDoUpdate: typeof onConflictDoUpdateMock;
@@ -409,16 +411,18 @@ describe('editorial SQL migration, defaults & module behaviour', () => {
       expect(compiledCountSql.sql).toContain('::timestamptz THEN 1 ELSE');
       expect(compiledCountSql.params).toContain('2026-11-27T12:00:00.000Z');
 
-      // Verify seedDatabase inserts store_settings + all 5 editorial slugs
+      // Verify seedDatabase inserts store_settings + all 5 editorial slugs + 2027 catalog
       valuesMock.mockClear();
       onConflictDoNothingMock.mockClear();
       const { seedDatabase } = await import('@/db/seed');
       await seedDatabase(process.env.DATABASE_URL);
-      expect(onConflictDoNothingMock).toHaveBeenCalledTimes(1 + EDITORIAL_PAGE_SLUGS.length);
+      expect(onConflictDoNothingMock.mock.calls.length).toBeGreaterThanOrEqual(
+        1 + EDITORIAL_PAGE_SLUGS.length,
+      );
       const seededSlugs = valuesMock.mock.calls
         .map((call) => (call[0] as { slug?: string })?.slug)
         .filter(Boolean);
-      expect(seededSlugs).toEqual([...EDITORIAL_PAGE_SLUGS]);
+      expect(seededSlugs).toEqual(expect.arrayContaining([...EDITORIAL_PAGE_SLUGS]));
     } finally {
       if (originalDbUrl === undefined) {
         delete process.env.DATABASE_URL;

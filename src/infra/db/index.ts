@@ -106,5 +106,7 @@ export function createPgSettingsRepository(): SettingsRepository {
   };
 }
 
+export { createPgCatalogRepository } from './catalog-repository';
 export { createPgEditorialRepository } from './editorial-repository';
+export { createPgInventoryRepository } from './inventory-repository';
 export { createPgRateLimitStore } from './rate-limit';

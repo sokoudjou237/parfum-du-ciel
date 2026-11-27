@@ -56,7 +56,8 @@ describe('AD-10 Docker, Coolify v4.7 & CI/GHCR infrastructure envelope', () => {
 
   it('keeps src/db/seed.ts self-contained for Docker runner (only relative ./, node:*, drizzle-orm, postgres)', () => {
     const seedSource = readRepoFile('src/db/seed.ts');
-    const defaultsSource = readRepoFile('src/db/editorial-defaults.ts');
+    const editorialDefaultsSource = readRepoFile('src/db/editorial-defaults.ts');
+    const catalogDefaultsSource = readRepoFile('src/db/catalog-defaults.ts');
     const importRegex = /(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g;
 
     for (const match of seedSource.matchAll(importRegex)) {
@@ -70,6 +71,7 @@ describe('AD-10 Docker, Coolify v4.7 & CI/GHCR infrastructure envelope', () => {
       expect(allowed, `src/db/seed.ts uses disallowed Docker import: ${specifier}`).toBe(true);
     }
 
-    expect(Array.from(defaultsSource.matchAll(importRegex))).toHaveLength(0);
+    expect(Array.from(editorialDefaultsSource.matchAll(importRegex))).toHaveLength(0);
+    expect(Array.from(catalogDefaultsSource.matchAll(importRegex))).toHaveLength(0);
   });
 });

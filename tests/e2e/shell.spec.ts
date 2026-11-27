@@ -132,11 +132,20 @@ test.describe('Story 1.1 — Enveloppe vitrine PARFUM DU CIEL & /api/health', ()
     await expect(loupe).toHaveAttribute('aria-expanded', 'false');
     await expect(loupe).toBeFocused();
 
-    // Non-empty search navigates to /collections/toutes?q=agenda (not-found preserves storefront chrome)
+    // Non-empty search navigates to /collections/toutes?q=agenda and shows real results
     await loupe.click();
     await input.fill('agenda');
     await input.press('Enter');
     await page.waitForURL('**/collections/toutes?q=agenda');
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(
+      /Toutes nos créations/i,
+    );
+    await expect(page.locator('[data-carte-produit="agenda-2027-essentiel"]')).toBeVisible();
+    await expect(page.locator('header')).toBeVisible();
+
+    // Unknown collection slug returns editorial 404 preserving storefront chrome
+    const unknownCollectionRes = await page.goto('/collections/slug-inexistant-test');
+    expect(unknownCollectionRes?.status()).toBe(404);
     await expect(page.getByRole('heading', { level: 1 })).toContainText(
       /pas encore disponible/i,
     );

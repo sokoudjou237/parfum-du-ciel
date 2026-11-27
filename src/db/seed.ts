@@ -1,12 +1,25 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { and, eq, isNull, or } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
+import {
+  DEFAULT_CATALOG_CATEGORIES,
+  DEFAULT_CATALOG_PRODUCTS,
+} from './catalog-defaults';
 import { DEFAULT_EDITORIAL_PAGES, EDITORIAL_PAGE_SLUGS } from './editorial-defaults';
-import { editorialPages, storeSettings } from './schema';
+import {
+  categories,
+  editorialPages,
+  productCategories,
+  productImages,
+  products,
+  storeSettings,
+} from './schema';
 
 /**
- * Idempotent seed ensuring store_settings singleton (id = 1) and the 5 fixed editorial pages exist.
+ * Idempotent seed ensuring store_settings singleton (id = 1), the 5 fixed editorial pages,
+ * and the initial 2027 catalog (categories, products, links, images) exist.
  * Keeps editorial_banners empty so storefront home starts with the editorial #FAF9F7 fallback.
  */
 export async function seedDatabase(databaseUrl?: string): Promise<void> {
@@ -57,6 +70,114 @@ export async function seedDatabase(databaseUrl?: string): Promise<void> {
         })
         .onConflictDoNothing({ target: editorialPages.slug });
     }
+
+    const categoryIdBySlug = new Map<string, string>();
+    for (const category of DEFAULT_CATALOG_CATEGORIES) {
+      await db
+        .insert(categories)
+        .values({
+          slug: category.slug,
+          name: category.name,
+          description: category.description,
+          sortOrder: category.sortOrder,
+          isActive: true,
+        })
+        .onConflictDoNothing({ target: categories.slug });
+
+      const [existingCategory] = await db
+        .select({ id: categories.id })
+        .from(categories)
+        .where(eq(categories.slug, category.slug))
+        .limit(1);
+
+      if (existingCategory) {
+        categoryIdBySlug.set(category.slug, existingCategory.id);
+      }
+    }
+
+    for (const item of DEFAULT_CATALOG_PRODUCTS) {
+      const [existingProduct] = await db
+        .select({ id: products.id, deletedAt: products.deletedAt })
+        .from(products)
+        .where(or(eq(products.slug, item.slug), eq(products.sku, item.sku)))
+        .limit(1);
+
+      if (existingProduct?.deletedAt) {
+        continue;
+      }
+
+      let productId = existingProduct?.id;
+      if (!productId) {
+        const [inserted] = await db
+          .insert(products)
+          .values({
+            slug: item.slug,
+            sku: item.sku,
+            title: item.title,
+            subtitle: item.subtitle,
+            description: item.description,
+            priceCents: item.priceCents,
+            compareAtPriceCents: item.compareAtPriceCents,
+            weightGrams: item.weightGrams,
+            shippingFormat: item.shippingFormat,
+            saleMode: item.saleMode,
+            stockQuantity: item.stockQuantity,
+            preorderQuota: item.preorderQuota,
+            preorderSoldCount: item.preorderSoldCount,
+            preorderShipWindow: item.preorderShipWindow,
+            lowStockThreshold: item.lowStockThreshold,
+            isFeatured: item.isFeatured,
+            isActive: true,
+            sortOrder: item.sortOrder,
+          })
+          .onConflictDoNothing()
+          .returning({ id: products.id });
+
+        productId = inserted?.id;
+        if (!productId) {
+          const [fallback] = await db
+            .select({ id: products.id })
+            .from(products)
+            .where(and(eq(products.slug, item.slug), isNull(products.deletedAt)))
+            .limit(1);
+          productId = fallback?.id;
+        }
+      }
+
+      if (!productId) {
+        continue;
+      }
+
+      for (const categorySlug of item.categorySlugs) {
+        const categoryId = categoryIdBySlug.get(categorySlug);
+        if (!categoryId) {
+          continue;
+        }
+        await db
+          .insert(productCategories)
+          .values({
+            productId,
+            categoryId,
+            sortOrder: item.sortOrder,
+          })
+          .onConflictDoNothing();
+      }
+
+      for (const image of item.images) {
+        await db
+          .insert(productImages)
+          .values({
+            productId,
+            r2Key: image.r2Key,
+            altText: image.altText,
+            isDecorative: image.isDecorative,
+            isPrimary: image.isPrimary,
+            isHoverAlt: image.isHoverAlt,
+            sortOrder: image.sortOrder,
+          })
+          .onConflictDoNothing({ target: productImages.r2Key });
+      }
+    }
   } finally {
     await client.end();
   }
@@ -72,7 +193,7 @@ const isDirectExecution =
 if (isDirectExecution) {
   seedDatabase()
     .then(() => {
-      console.log('[seed] store_settings id=1 and 5 editorial_pages ensured');
+      console.log('[seed] store_settings id=1, 5 editorial_pages, and 2027 catalog ensured');
       process.exit(0);
     })
     .catch((error: unknown) => {
