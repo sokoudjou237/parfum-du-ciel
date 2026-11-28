@@ -10,6 +10,7 @@ import {
 } from '@/infra/db';
 import { createReactPdfRenderer } from '@/infra/pdf/react-pdf-renderer';
 import { createResendEmailSender } from '@/infra/resend';
+import { createStripePaymentProvider } from '@/infra/stripe';
 import { createCatalogModule, type CatalogModule } from '@/modules/catalog';
 import {
   createCheckoutOrdersModule,
@@ -33,7 +34,7 @@ import {
   type SettingsModule,
   type StoreSettings,
 } from '@/modules/settings';
-import type { EmailSender, PdfRenderer } from '@/ports';
+import type { EmailSender, PaymentProvider, PdfRenderer } from '@/ports';
 
 export interface AppContainer {
   settings: SettingsModule;
@@ -42,6 +43,7 @@ export interface AppContainer {
   catalog: CatalogModule;
   pricingShipping: PricingShippingModule;
   checkoutOrders: CheckoutOrdersModule;
+  paymentProvider: PaymentProvider;
   emailSender: EmailSender;
   pdfRenderer: PdfRenderer;
 }
@@ -135,9 +137,12 @@ export function getContainer(): AppContainer {
     getStoreSettings: () => settings.getStoreSettings(),
   });
 
+  const paymentProvider = createStripePaymentProvider();
   const checkoutOrders = createCheckoutOrdersModule({
     repository: createPgCheckoutRepository(),
     getStoreSettings: () => settings.getStoreSettings(),
+    rateLimitStore,
+    paymentProvider,
   });
 
   const pdfRenderer = createReactPdfRenderer();
@@ -149,6 +154,7 @@ export function getContainer(): AppContainer {
     catalog,
     pricingShipping,
     checkoutOrders,
+    paymentProvider,
     emailSender,
     pdfRenderer,
   };

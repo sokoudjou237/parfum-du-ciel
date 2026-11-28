@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { OrderType, ProductSaleMode } from '@/db/schema';
+import type { CheckoutIntentStatus, OrderType, ProductSaleMode } from '@/db/schema';
 import type { ActionErrorCode } from '@/lib/action-result';
 import {
   cartItemInputSchema,
@@ -168,6 +168,19 @@ export type CheckoutShippingSelectionInput = z.infer<
   typeof checkoutShippingSelectionInputSchema
 >;
 
+export const MAX_CHECKOUT_UNITS_PER_SESSION = 50;
+
+const checkoutItemsArraySchema = z
+  .array(cartItemInputSchema)
+  .min(1, 'Votre panier est vide.')
+  .max(50, 'Votre panier dépasse la limite d’articles autorisée.')
+  .refine(
+    (items) =>
+      items.reduce((sum, item) => sum + item.quantity, 0) <=
+      MAX_CHECKOUT_UNITS_PER_SESSION,
+    'Votre panier dépasse la limite de 50 unités par commande.',
+  );
+
 export const reserveCheckoutIntentInputSchema = z.object({
   checkoutSessionToken: z
     .string()
@@ -175,10 +188,7 @@ export const reserveCheckoutIntentInputSchema = z.object({
     .min(16, 'Jeton de session de paiement invalide.')
     .max(256, 'Jeton de session de paiement invalide.'),
   userId: z.string().uuid().nullable().optional().default(null),
-  items: z
-    .array(cartItemInputSchema)
-    .min(1, 'Votre panier est vide.')
-    .max(50, 'Votre panier dépasse la limite d’articles autorisée.'),
+  items: checkoutItemsArraySchema,
   promoCode: z
     .string()
     .trim()
@@ -191,13 +201,35 @@ export const reserveCheckoutIntentInputSchema = z.object({
     .int()
     .min(0, 'Le montant total attendu doit être positif ou nul.'),
   cgvAccepted: z.literal(true, {
-    message: 'Vous devez accepter les Conditions Générales de Vente pour continuer.',
+    message: 'Veuillez accepter les CGV pour continuer.',
   }),
   customer: checkoutCustomerInputSchema,
   shipping: checkoutShippingSelectionInputSchema.default({ relayPointName: null }),
 });
 
 export type ReserveCheckoutIntentInput = z.infer<typeof reserveCheckoutIntentInputSchema>;
+
+export const initiatePaymentRequestSchema = z.object({
+  items: checkoutItemsArraySchema,
+  promoCode: z
+    .string()
+    .trim()
+    .max(64)
+    .nullable()
+    .optional()
+    .transform((value) => normalizePromoCode(value)),
+  expectedTotalTtcCents: z
+    .number()
+    .int()
+    .min(0, 'Le montant total attendu doit être positif ou nul.'),
+  cgvAccepted: z.literal(true, {
+    message: 'Veuillez accepter les CGV pour continuer.',
+  }),
+  customer: checkoutCustomerInputSchema,
+  shipping: checkoutShippingSelectionInputSchema.default({ relayPointName: null }),
+});
+
+export type InitiatePaymentRequest = z.infer<typeof initiatePaymentRequestSchema>;
 
 export const releaseCheckoutDraftInputSchema = z.object({
   checkoutSessionToken: z
@@ -211,12 +243,16 @@ export type ReleaseCheckoutDraftInput = z.infer<typeof releaseCheckoutDraftInput
 
 export type CheckoutErrorReason =
   | 'VALIDATION_ERROR'
+  | 'RATE_LIMITED'
+  | 'UNAUTHORIZED'
+  | 'NOT_FOUND'
   | 'OUT_OF_STOCK'
   | 'TEMPORARILY_UNAVAILABLE'
   | 'PROMO_LIMIT_REACHED'
   | 'PROMO_NOT_APPLICABLE'
   | 'PRICE_CHANGED'
   | 'SHIPPING_UNAVAILABLE'
+  | 'PAYMENT_GATEWAY_ERROR'
   | 'INTERNAL_ERROR';
 
 export interface CheckoutErrorDetails {
@@ -258,8 +294,35 @@ export interface ReserveCheckoutIntentResult {
   reservedLines: ReservedStockLineSummary[];
 }
 
+export interface InitiatePaymentResult {
+  checkoutIntentId: string;
+  paymentIntentId: string;
+  clientSecret: string;
+  amountCents: number;
+  currency: 'eur';
+  orderType: OrderType;
+  consolidatedShipWindow: string | null;
+  reservationTtlMinutes: number;
+  expiresAt: string;
+  quote: CheckoutShippingQuote;
+}
+
+export interface CheckoutPaymentStatusResult {
+  checkoutIntentId: string;
+  status: CheckoutIntentStatus;
+  isConfirmed: boolean;
+  isTerminalFailure: boolean;
+  totalTtcCents: number;
+  currency: 'eur';
+  orderType: OrderType;
+  consolidatedShipWindow: string | null;
+  expiresAt: string;
+  confirmedAt: string | null;
+}
+
 export interface ReleaseCheckoutDraftResult {
   releasedIntentsCount: number;
   releasedReservationsCount: number;
   releasedRedemptionsCount: number;
+  releasedPaymentIntentIds?: string[];
 }

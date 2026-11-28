@@ -1,9 +1,23 @@
-import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 const DEV_TEST_FALLBACK_HMAC_SECRET = 'pdc-dev-checkout-hmac-secret-not-for-production';
 
+export const CHECKOUT_SESSION_COOKIE_NAME = 'checkout_session';
+export const CHECKOUT_SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1_000;
+export const CHECKOUT_SESSION_FUTURE_SKEW_MS = 5 * 60 * 1_000;
+
+export interface CheckoutSessionCookiePayload {
+  sessionToken: string;
+  checkoutIntentId?: string;
+  issuedAt: number;
+}
+
 export function sha256Hex(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
+export function generateCheckoutSessionToken(): string {
+  return randomBytes(32).toString('hex');
 }
 
 export function generateRecoveryToken(): { rawToken: string; tokenHash: string } {
@@ -64,4 +78,97 @@ export function computeCustomerKeyHash(params: {
   return createHmac('sha256', params.hmacSecret)
     .update(params.normalizedEmail, 'utf8')
     .digest('hex');
+}
+
+/**
+ * Signs a checkout session cookie payload in `base64url(JSON).hmacHex` format.
+ */
+export function signCheckoutSessionCookie(
+  payload: CheckoutSessionCookiePayload,
+  hmacSecret: string,
+): string {
+  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const signatureHex = createHmac('sha256', hmacSecret)
+    .update(encodedPayload, 'utf8')
+    .digest('hex');
+  return `${encodedPayload}.${signatureHex}`;
+}
+
+/**
+ * Verifies a signed `checkout_session` cookie using constant-time `crypto.timingSafeEqual`.
+ * Returns `null` when missing, malformed, or tampered.
+ */
+export function verifyCheckoutSessionCookie(
+  rawCookieValue: string | null | undefined,
+  hmacSecret: string,
+  nowMs: number = Date.now(),
+): CheckoutSessionCookiePayload | null {
+  if (typeof rawCookieValue !== 'string' || rawCookieValue.length === 0) {
+    return null;
+  }
+
+  const parts = rawCookieValue.split('.');
+  if (parts.length !== 2) {
+    return null;
+  }
+
+  const [encodedPayload, providedHex] = parts;
+  if (!encodedPayload || !providedHex || !/^[0-9a-f]{64}$/i.test(providedHex)) {
+    return null;
+  }
+
+  const expectedHex = createHmac('sha256', hmacSecret)
+    .update(encodedPayload, 'utf8')
+    .digest('hex');
+
+  const providedBuf = Buffer.from(providedHex.toLowerCase(), 'hex');
+  const expectedBuf = Buffer.from(expectedHex, 'hex');
+  if (
+    providedBuf.length !== expectedBuf.length ||
+    !timingSafeEqual(providedBuf, expectedBuf)
+  ) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(encodedPayload, 'base64url').toString('utf8'),
+    ) as unknown;
+    if (!parsed || typeof parsed !== 'object') {
+      return null;
+    }
+    const candidate = parsed as Record<string, unknown>;
+    if (
+      typeof candidate.sessionToken !== 'string' ||
+      candidate.sessionToken.trim().length < 16 ||
+      candidate.sessionToken.length > 256
+    ) {
+      return null;
+    }
+    if (
+      candidate.checkoutIntentId !== undefined &&
+      (typeof candidate.checkoutIntentId !== 'string' ||
+        candidate.checkoutIntentId.trim().length === 0)
+    ) {
+      return null;
+    }
+    if (
+      typeof candidate.issuedAt !== 'number' ||
+      !Number.isFinite(candidate.issuedAt) ||
+      candidate.issuedAt > nowMs + CHECKOUT_SESSION_FUTURE_SKEW_MS ||
+      nowMs - candidate.issuedAt > CHECKOUT_SESSION_MAX_AGE_MS
+    ) {
+      return null;
+    }
+
+    return {
+      sessionToken: candidate.sessionToken,
+      ...(typeof candidate.checkoutIntentId === 'string'
+        ? { checkoutIntentId: candidate.checkoutIntentId }
+        : {}),
+      issuedAt: candidate.issuedAt,
+    };
+  } catch {
+    return null;
+  }
 }

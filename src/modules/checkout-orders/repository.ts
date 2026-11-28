@@ -1,6 +1,7 @@
 import type {
   CheckoutCustomerSnapshot,
   CheckoutIntentItemSnapshot,
+  CheckoutIntentStatus,
   CheckoutPricingSnapshot,
   CheckoutShippingSnapshot,
   OrderType,
@@ -111,6 +112,19 @@ export interface CheckoutReservationTransactionContext {
   ): Promise<void>;
 }
 
+export interface CheckoutIntentStatusRecord {
+  id: string;
+  status: CheckoutIntentStatus;
+  paymentIntentId: string | null;
+  orderType: OrderType;
+  consolidatedShipWindow: string | null;
+  totalTtcCents: number;
+  currency: 'eur';
+  expiresAt: Date;
+  confirmedAt: Date | null;
+  releasedAt: Date | null;
+}
+
 export interface CheckoutRepository {
   withTransaction<T>(
     fn: (tx: CheckoutReservationTransactionContext) => Promise<T>,
@@ -119,4 +133,17 @@ export interface CheckoutRepository {
     sessionTokenHash: string,
     now: Date,
   ): Promise<ReleaseCheckoutDraftResult>;
+  attachPaymentIntent?(params: {
+    checkoutIntentId: string;
+    paymentIntentId: string;
+    now: Date;
+  }): Promise<boolean>;
+  releaseCheckoutIntentById?(params: {
+    checkoutIntentId: string;
+    now: Date;
+  }): Promise<boolean>;
+  findLatestCheckoutIntentBySession?(params: {
+    sessionTokenHash: string;
+    checkoutIntentId?: string | null;
+  }): Promise<CheckoutIntentStatusRecord | null>;
 }

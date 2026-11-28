@@ -21,12 +21,15 @@ export const metadata: Metadata = {
 
 export default async function CommandePage() {
   const storeSettings = await getContainer().settings.getStoreSettings();
+  const stripePublishableKey =
+    process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim() || null;
 
   return (
     <TunnelCheckout
       storeSettings={storeSettings}
       recalculateCartAction={recalculateCheckoutCartAction}
       quoteShippingAction={quoteCheckoutShippingAction}
+      stripePublishableKey={stripePublishableKey}
     />
   );
 }

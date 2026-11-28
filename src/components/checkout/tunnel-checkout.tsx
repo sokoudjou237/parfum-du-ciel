@@ -1,8 +1,11 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Check, MapPin, ShieldCheck } from 'lucide-react';
+import { Elements } from '@stripe/react-stripe-js';
+import { loadStripe, type Stripe } from '@stripe/stripe-js';
+import { ArrowLeft, Check, MapPin, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useNotificationToast } from '@/components/storefront/notification-toast';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,6 +18,7 @@ import {
 } from '@/lib/cart-storage';
 import { formatEuroCents } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import type { CheckoutPaymentStatusResult } from '@/modules/checkout-orders';
 import type {
   CartEvaluationResult,
   CheckoutShippingQuote,
@@ -22,6 +26,12 @@ import type {
 } from '@/modules/pricing-shipping';
 import type { StoreSettings } from '@/modules/settings';
 import { CheckoutSummary } from './checkout-summary';
+import {
+  ModulePaiementCb,
+  StripeElementsAmountSync,
+  getTerminalPaymentFailureMessage,
+  type ActiveCheckoutReservation,
+} from './module-paiement-cb';
 import { CustomsNoticeCard, SelecteurLivraison } from './selecteur-livraison';
 
 export type RecalculateCheckoutCartAction = (
@@ -150,12 +160,36 @@ export interface TunnelCheckoutProps {
   storeSettings: StoreSettings;
   recalculateCartAction: RecalculateCheckoutCartAction;
   quoteShippingAction: QuoteCheckoutShippingAction;
+  stripePublishableKey?: string | null;
+  pollIntervalMs?: number;
+  maxPollDurationMs?: number;
+}
+
+const stripePromiseCache = new Map<string, Promise<Stripe | null>>();
+
+function getCachedStripePromise(
+  publishableKey: string | null | undefined,
+): Promise<Stripe | null> | null {
+  const trimmed = publishableKey?.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const existing = stripePromiseCache.get(trimmed);
+  if (existing) {
+    return existing;
+  }
+  const created = loadStripe(trimmed);
+  stripePromiseCache.set(trimmed, created);
+  return created;
 }
 
 export function TunnelCheckout({
   storeSettings,
   recalculateCartAction,
   quoteShippingAction,
+  stripePublishableKey = null,
+  pollIntervalMs,
+  maxPollDurationMs,
 }: TunnelCheckoutProps) {
   const router = useRouter();
   const { notify } = useNotificationToast();
@@ -185,6 +219,37 @@ export function TunnelCheckout({
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({});
   const [relayPointName, setRelayPointName] = React.useState('');
   const [relayPointError, setRelayPointError] = React.useState<string | null>(null);
+  const [hasReachedStep3, setHasReachedStep3] = React.useState(false);
+  const [activeReservation, setActiveReservation] =
+    React.useState<ActiveCheckoutReservation | null>(null);
+  const hasAttemptedInitiationRef = React.useRef(false);
+  const [isReleasingDraft, setIsReleasingDraft] = React.useState(false);
+  const [redirectReturnState, setRedirectReturnState] = React.useState<{
+    active: boolean;
+    phase: 'polling' | 'polling_timeout' | 'confirmed' | 'error';
+    errorMessage: string | null;
+    isRefreshing: boolean;
+  }>({
+    active: false,
+    phase: 'polling',
+    errorMessage: null,
+    isRefreshing: false,
+  });
+
+  const stripePromise = React.useMemo(
+    () => getCachedStripePromise(stripePublishableKey),
+    [stripePublishableKey],
+  );
+  const [elementsInitialAmount, setElementsInitialAmount] = React.useState<
+    number | null
+  >(null);
+  const redirectErrorRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    if (redirectReturnState.active && redirectReturnState.phase === 'error') {
+      redirectErrorRef.current?.focus();
+    }
+  }, [redirectReturnState.active, redirectReturnState.phase, redirectReturnState.errorMessage]);
 
   const step1HeadingRef = React.useRef<HTMLHeadingElement | null>(null);
   const step2HeadingRef = React.useRef<HTMLHeadingElement | null>(null);
@@ -303,16 +368,144 @@ export function TunnelCheckout({
   }, [redirectEmptyCart]);
 
   React.useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    const hasReturnMarker =
+      params.get('payment_return') === '1' || params.has('redirect_status');
+
+    if (!hasReturnMarker) {
+      let cancelled = false;
+      void Promise.resolve().then(() => {
+        if (!cancelled) {
+          void hydrateInitialCart();
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const redirectStatus = params.get('redirect_status');
+    try {
+      window.history.replaceState(null, '', window.location.pathname);
+    } catch {
+      // Ignore history errors in restricted environments
+    }
+
     let cancelled = false;
-    void Promise.resolve().then(() => {
-      if (!cancelled) {
-        void hydrateInitialCart();
+    let pollTimerId: number | null = null;
+    const startedAt = Date.now();
+    const interval = pollIntervalMs ?? 2_000;
+    const maxDuration = maxPollDurationMs ?? 25_000;
+
+    const clearTimer = () => {
+      if (pollTimerId !== null) {
+        window.clearTimeout(pollTimerId);
+        pollTimerId = null;
       }
+    };
+
+    const pollOnce = async () => {
+      if (cancelled) {
+        return;
+      }
+      try {
+        const res = await fetch('/api/checkout/status', {
+          method: 'GET',
+          cache: 'no-store',
+          credentials: 'same-origin',
+        });
+        const payload = (await res.json().catch(() => null)) as
+          | { ok: true; data: CheckoutPaymentStatusResult }
+          | { ok: false; message?: string }
+          | null;
+
+        if (cancelled) {
+          return;
+        }
+
+        if (!res.ok || !payload || !payload.ok) {
+          if (res.status === 401 || res.status === 404) {
+            setRedirectReturnState({
+              active: true,
+              phase: 'error',
+              errorMessage:
+                (payload && !payload.ok && payload.message) ||
+                'Session de paiement absente ou invalide.',
+              isRefreshing: false,
+            });
+            return;
+          }
+        } else if (payload.data.isConfirmed) {
+          clearStoredCart();
+          setRedirectReturnState({
+            active: true,
+            phase: 'confirmed',
+            errorMessage: null,
+            isRefreshing: false,
+          });
+          return;
+        } else if (payload.data.isTerminalFailure) {
+          setRedirectReturnState({
+            active: true,
+            phase: 'error',
+            errorMessage: getTerminalPaymentFailureMessage(payload.data.status),
+            isRefreshing: false,
+          });
+          return;
+        }
+      } catch {
+        // Retry until timeout
+      }
+
+      if (Date.now() - startedAt + interval > maxDuration) {
+        setRedirectReturnState((prev) => ({
+          ...prev,
+          phase: 'polling_timeout',
+        }));
+        return;
+      }
+
+      clearTimer();
+      pollTimerId = window.setTimeout(() => {
+        void pollOnce();
+      }, interval);
+    };
+
+    void Promise.resolve().then(() => {
+      if (cancelled) {
+        return;
+      }
+      setIsInitialLoading(false);
+      setIsRedirectingEmpty(false);
+
+      if (redirectStatus === 'failed') {
+        setRedirectReturnState({
+          active: true,
+          phase: 'error',
+          errorMessage:
+            'L’authentification bancaire (3D Secure) ou le paiement a été refusé. Veuillez réessayer.',
+          isRefreshing: false,
+        });
+        return;
+      }
+
+      setRedirectReturnState({
+        active: true,
+        phase: 'polling',
+        errorMessage: null,
+        isRefreshing: false,
+      });
+      void pollOnce();
     });
+
     return () => {
       cancelled = true;
+      clearTimer();
     };
-  }, [hydrateInitialCart]);
+  }, [hydrateInitialCart, maxPollDurationMs, pollIntervalMs]);
 
   // Focus target <h2> on step transitions 1 <-> 2 <-> 3
   React.useEffect(() => {
@@ -348,6 +541,10 @@ export function TunnelCheckout({
       setQuote(null);
       setRelayPointName('');
       setRelayPointError(null);
+      setHasReachedStep3(false);
+      setActiveReservation(null);
+      hasAttemptedInitiationRef.current = false;
+      setElementsInitialAmount(null);
     }
     setFieldErrors((prev) => {
       const shouldClearPostal =
@@ -415,11 +612,47 @@ export function TunnelCheckout({
     return errors;
   };
 
+  const releaseActiveReservationIfNeeded = React.useCallback(async () => {
+    if (!activeReservation && !hasAttemptedInitiationRef.current) {
+      return;
+    }
+    setIsReleasingDraft(true);
+    try {
+      await fetch('/api/checkout/release-draft', {
+        method: 'POST',
+        cache: 'no-store',
+        credentials: 'same-origin',
+      });
+    } catch {
+      // Best-effort release; reservation TTL will expire automatically if offline
+    } finally {
+      hasAttemptedInitiationRef.current = false;
+      setActiveReservation(null);
+      setIsReleasingDraft(false);
+    }
+  }, [activeReservation]);
+
   const goToStep1 = () => {
     quoteRequestSeqRef.current += 1;
     setIsQuotingShipping(false);
     setPendingRateId(null);
     setStep(1);
+  };
+
+  const goToStep2FromStep3 = async () => {
+    if (isReleasingDraft) {
+      return;
+    }
+    await releaseActiveReservationIfNeeded();
+    setStep(2);
+  };
+
+  const goToStep1FromStep3 = async () => {
+    if (isReleasingDraft) {
+      return;
+    }
+    await releaseActiveReservationIfNeeded();
+    goToStep1();
   };
 
   const requestShippingQuote = async (
@@ -595,8 +828,206 @@ export function TunnelCheckout({
       return;
     }
     setRelayPointError(null);
+    setElementsInitialAmount((prev) =>
+      prev ?? (quote.totalTtcCents > 0 ? quote.totalTtcCents : 50),
+    );
+    setHasReachedStep3(true);
     setStep(3);
   };
+
+  const handlePriceChangedFromPayment = async (
+    serverTotalTtcCents?: number,
+  ) => {
+    const refreshed = await requestShippingQuote();
+    if (refreshed && !refreshed.selectedOption) {
+      setHasReachedStep3(false);
+      setStep(2);
+      return;
+    }
+    if (!refreshed && typeof serverTotalTtcCents === 'number') {
+      setQuote((prev) =>
+        prev
+          ? {
+              ...prev,
+              totalTtcCents: serverTotalTtcCents,
+            }
+          : prev,
+      );
+    }
+  };
+
+  const handleRefreshRedirectReturnStatus = async () => {
+    if (redirectReturnState.isRefreshing) {
+      return;
+    }
+    setRedirectReturnState((prev) => ({ ...prev, isRefreshing: true }));
+    try {
+      const res = await fetch('/api/checkout/status', {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'same-origin',
+      });
+      const payload = (await res.json().catch(() => null)) as
+        | { ok: true; data: CheckoutPaymentStatusResult }
+        | { ok: false; message?: string }
+        | null;
+
+      if (!res.ok || !payload || !payload.ok) {
+        setRedirectReturnState({
+          active: true,
+          phase: 'error',
+          errorMessage:
+            (payload && !payload.ok && payload.message) ||
+            'Impossible de vérifier le statut du paiement.',
+          isRefreshing: false,
+        });
+        return;
+      }
+
+      if (payload.data.isConfirmed) {
+        clearStoredCart();
+        setRedirectReturnState({
+          active: true,
+          phase: 'confirmed',
+          errorMessage: null,
+          isRefreshing: false,
+        });
+        return;
+      }
+
+      if (payload.data.isTerminalFailure) {
+        setRedirectReturnState({
+          active: true,
+          phase: 'error',
+          errorMessage: getTerminalPaymentFailureMessage(payload.data.status),
+          isRefreshing: false,
+        });
+        return;
+      }
+
+      setRedirectReturnState((prev) => ({
+        ...prev,
+        phase: 'polling_timeout',
+        isRefreshing: false,
+      }));
+    } catch {
+      setRedirectReturnState({
+        active: true,
+        phase: 'error',
+        errorMessage: 'Erreur réseau lors de la vérification du statut.',
+        isRefreshing: false,
+      });
+    }
+  };
+
+  if (redirectReturnState.active) {
+    return (
+      <section
+        aria-label="Suivi du paiement"
+        data-checkout-redirect-return="true"
+        className="space-y-4 rounded-[12px] border border-[#E4E2DD] bg-[#FFFFFF] p-6"
+      >
+        <h1 className="font-serif text-2xl font-semibold text-[#18181B]">
+          Validation de votre paiement
+        </h1>
+
+        {redirectReturnState.phase === 'confirmed' ? (
+          <div
+            data-payment-confirmed="true"
+            role="status"
+            aria-live="polite"
+            className="space-y-2 rounded-[12px] border border-[#7E5E16] bg-[#FAF9F7] p-5 text-sm text-[#18181B]"
+          >
+            <p className="flex items-center gap-2 font-serif text-lg font-semibold">
+              <ShieldCheck className="h-5 w-5 text-[#7E5E16]" aria-hidden="true" />
+              <span>Paiement confirmé</span>
+            </p>
+            <p className="text-xs leading-relaxed text-[#52525B]">
+              Votre règlement a bien été confirmé. Merci pour votre commande
+              auprès de {storeSettings.storeName}.
+            </p>
+          </div>
+        ) : redirectReturnState.phase === 'error' ? (
+          <div className="space-y-4">
+            <div
+              ref={redirectErrorRef}
+              tabIndex={-1}
+              data-payment-error="true"
+              role="alert"
+              aria-live="assertive"
+              className="focus-ring-light flex items-start gap-2.5 rounded-[12px] border border-[#B91C1C]/40 bg-[#FFFFFF] p-4 text-xs leading-relaxed text-[#B91C1C]"
+            >
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <p className="font-medium">{redirectReturnState.errorMessage}</p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  try {
+                    window.history.replaceState(null, '', window.location.pathname);
+                  } catch {
+                    // Ignore history errors
+                  }
+                }
+                setRedirectReturnState((prev) => ({ ...prev, active: false }));
+                void hydrateInitialCart();
+              }}
+            >
+              Revenir à ma commande
+            </Button>
+          </div>
+        ) : redirectReturnState.phase === 'polling_timeout' ? (
+          <div
+            data-payment-polling-timeout="true"
+            role="status"
+            aria-live="polite"
+            className="space-y-3 rounded-[12px] border border-[#E5D3A1] bg-[#FAF3E1] p-4 text-xs leading-relaxed text-[#6E4F0E]"
+          >
+            <p className="font-semibold text-[#18181B]">
+              La confirmation bancaire prend un peu plus de temps que prévu.
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-refresh-payment-status="true"
+                aria-disabled={redirectReturnState.isRefreshing ? 'true' : undefined}
+                onClick={() => void handleRefreshRedirectReturnStatus()}
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Actualiser le statut</span>
+              </Button>
+              <Link
+                href="/contact"
+                data-payment-contact-link="true"
+                className="focus-ring-light inline-flex min-h-[44px] items-center rounded-[8px] px-2 font-semibold text-[#18181B] underline underline-offset-4 hover:text-[#7E5E16]"
+              >
+                Contacter l&apos;atelier
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <div
+            data-payment-polling="true"
+            role="status"
+            aria-live="polite"
+            className="rounded-[12px] border border-[#E4E2DD] bg-[#FAF9F7] p-4 text-xs leading-relaxed text-[#52525B]"
+          >
+            <p className="font-semibold text-[#18181B]">
+              Vérification de votre paiement en cours…
+            </p>
+            <p className="mt-1">
+              Nous attendons la confirmation bancaire finale. Merci de ne pas
+              fermer cette fenêtre.
+            </p>
+          </div>
+        )}
+      </section>
+    );
+  }
 
   if (isRedirectingEmpty) {
     return (
@@ -692,7 +1123,13 @@ export function TunnelCheckout({
                       aria-current={undefined}
                       onClick={() => {
                         if (item.number === 1) {
-                          goToStep1();
+                          if (step === 3) {
+                            void goToStep1FromStep3();
+                          } else {
+                            goToStep1();
+                          }
+                        } else if (step === 3 && item.number === 2) {
+                          void goToStep2FromStep3();
                         } else {
                           setStep(item.number);
                         }
@@ -1303,241 +1740,301 @@ export function TunnelCheckout({
                 </div>
               </form>
             </section>
-          ) : step === 2 && quote ? (
-            <section
-              aria-labelledby="checkout-step-2-heading"
-              data-checkout-step="2"
-              className="space-y-5 rounded-[12px] border border-[#E4E2DD] bg-[#FFFFFF] p-4 sm:p-6"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2
-                    id="checkout-step-2-heading"
-                    ref={step2HeadingRef}
-                    tabIndex={-1}
-                    className="focus-ring-light rounded-[4px] font-serif text-xl font-semibold text-[#18181B]"
+          ) : (
+            (() => {
+              const step2And3Body =
+                step === 2 && quote ? (
+                  <section
+                    aria-labelledby="checkout-step-2-heading"
+                    data-checkout-step="2"
+                    className="space-y-5 rounded-[12px] border border-[#E4E2DD] bg-[#FFFFFF] p-4 sm:p-6"
                   >
-                    2. Mode de livraison
-                  </h2>
-                  <p className="mt-1 text-xs text-[#52525B]">
-                    Destination :{' '}
-                    <strong className="font-semibold text-[#18181B]">
-                      {getCountryLabel(quote.destinationCountryCode)} (
-                      {quote.destinationPostalCode})
-                    </strong>
-                  </p>
-                </div>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={goToStep1}
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Modifier les coordonnées</span>
-                </Button>
-              </div>
-
-              <SelecteurLivraison
-                quote={quote}
-                pendingRateId={pendingRateId}
-                isUpdating={isQuotingShipping}
-                formattedDeliveryAddress={formattedDeliveryAddress}
-                relayPointName={relayPointName}
-                relayPointError={relayPointError}
-                relayPointInputRef={relayPointInputRef}
-                onSelectRate={(option) => void handleSelectShippingRate(option)}
-                onChangeRelayPointName={(value) => {
-                  setRelayPointName(value);
-                  if (relayPointError) {
-                    setRelayPointError(null);
-                  }
-                }}
-              />
-
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E4E2DD] pt-4">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={goToStep1}
-                >
-                  Retour aux coordonnées
-                </Button>
-
-                <Button
-                  type="button"
-                  aria-disabled={
-                    isQuotingShipping || !selectedOption ? 'true' : undefined
-                  }
-                  onClick={handleStep2Continue}
-                >
-                  Continuer vers le récapitulatif
-                </Button>
-              </div>
-            </section>
-          ) : quote && selectedOption ? (
-            <section
-              aria-labelledby="checkout-step-3-heading"
-              data-checkout-step="3"
-              className="space-y-5 rounded-[12px] border border-[#E4E2DD] bg-[#FFFFFF] p-4 sm:p-6"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2
-                  id="checkout-step-3-heading"
-                  ref={step3HeadingRef}
-                  tabIndex={-1}
-                  className="focus-ring-light rounded-[4px] font-serif text-xl font-semibold text-[#18181B]"
-                >
-                  3. Récapitulatif et paiement
-                </h2>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setStep(2)}
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Retour à la livraison</span>
-                </Button>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="space-y-1 rounded-[10px] border border-[#E4E2DD] bg-[#FAF9F7] p-4 text-xs leading-relaxed">
-                  <p className="font-semibold text-[#18181B]">
-                    Coordonnées &amp; facturation
-                  </p>
-                  <p className="text-[#52525B]">{form.email.trim()}</p>
-                  <p className="break-words text-[#52525B]">
-                    {formattedBillingAddress}
-                  </p>
-                </div>
-
-                <div className="space-y-1 rounded-[10px] border border-[#E4E2DD] bg-[#FAF9F7] p-4 text-xs leading-relaxed">
-                  <p className="font-semibold text-[#18181B]">
-                    Mode d&apos;expédition retenu
-                  </p>
-                  <p className="font-medium text-[#18181B]">
-                    {selectedOption.label} —{' '}
-                    {formatEuroCents(selectedOption.shippingTotalCents)}
-                  </p>
-                  <p className="text-[#52525B]">
-                    {selectedOption.estimatedDaysLabel}
-                  </p>
-
-                  {selectedOption.zoneCode === 'LOCAL_TOULOUSE' ? (
-                    <div
-                      data-toulouse-pickup-details="true"
-                      className="mt-1 space-y-1 text-[#6B3541]"
-                    >
-                      <p className="flex items-center gap-1 font-semibold">
-                        <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>{selectedOption.pickupDistrict}</span>
-                      </p>
-                      <p>{selectedOption.pickupInstructions}</p>
-                    </div>
-                  ) : (
-                    <div
-                      data-carrier-address-summary="true"
-                      className="mt-1 space-y-1 text-[#52525B]"
-                    >
-                      <p className="break-words">{formattedDeliveryAddress}</p>
-                      {selectedOption.requiresRelayPoint &&
-                      relayPointName.trim() ? (
-                        <p className="font-medium text-[#18181B]">
-                          Point Relais : {relayPointName.trim()}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2
+                          id="checkout-step-2-heading"
+                          ref={step2HeadingRef}
+                          tabIndex={-1}
+                          className="focus-ring-light rounded-[4px] font-serif text-xl font-semibold text-[#18181B]"
+                        >
+                          2. Mode de livraison
+                        </h2>
+                        <p className="mt-1 text-xs text-[#52525B]">
+                          Destination :{' '}
+                          <strong className="font-semibold text-[#18181B]">
+                            {getCountryLabel(quote.destinationCountryCode)} (
+                            {quote.destinationPostalCode})
+                          </strong>
                         </p>
-                      ) : null}
+                      </div>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={goToStep1}
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Modifier les coordonnées</span>
+                      </Button>
                     </div>
-                  )}
-                </div>
-              </div>
 
-              <CustomsNoticeCard
-                customsMode={selectedOption.customsMode}
-                customsNotice={selectedOption.customsNotice}
-              />
+                    <SelecteurLivraison
+                      quote={quote}
+                      pendingRateId={pendingRateId}
+                      isUpdating={isQuotingShipping}
+                      formattedDeliveryAddress={formattedDeliveryAddress}
+                      relayPointName={relayPointName}
+                      relayPointError={relayPointError}
+                      relayPointInputRef={relayPointInputRef}
+                      onSelectRate={(option) => void handleSelectShippingRate(option)}
+                      onChangeRelayPointName={(value) => {
+                        setRelayPointName(value);
+                        if (relayPointError) {
+                          setRelayPointError(null);
+                        }
+                      }}
+                    />
 
-              {cart.hasPreorderItems ? (
-                <div
-                  data-checkout-preorder-notice="true"
-                  className="space-y-1 rounded-[12px] border border-[#E5D3A1] bg-[#FAF3E1] p-4 text-xs leading-relaxed text-[#6E4F0E]"
-                >
-                  <p className="font-bold">
-                    {cart.isMixedPreorderCart
-                      ? 'Précommande & expédition consolidée'
-                      : 'Article en précommande'}
-                  </p>
-                  {cart.consolidatedShipWindow ? (
-                    <p
-                      data-checkout-consolidated-ship-window="true"
-                      className="font-semibold"
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E4E2DD] pt-4">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={goToStep1}
+                      >
+                        Retour aux coordonnées
+                      </Button>
+
+                      <Button
+                        type="button"
+                        aria-disabled={
+                          isQuotingShipping || !selectedOption ? 'true' : undefined
+                        }
+                        onClick={handleStep2Continue}
+                      >
+                        Continuer vers le récapitulatif
+                      </Button>
+                    </div>
+                  </section>
+                ) : quote && selectedOption ? (
+                  <section
+                    aria-labelledby="checkout-step-3-heading"
+                    data-checkout-step="3"
+                    className="space-y-5 rounded-[12px] border border-[#E4E2DD] bg-[#FFFFFF] p-4 sm:p-6"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h2
+                        id="checkout-step-3-heading"
+                        ref={step3HeadingRef}
+                        tabIndex={-1}
+                        className="focus-ring-light rounded-[4px] font-serif text-xl font-semibold text-[#18181B]"
+                      >
+                        3. Récapitulatif et paiement
+                      </h2>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-disabled={isReleasingDraft ? 'true' : undefined}
+                        onClick={() => void goToStep2FromStep3()}
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Retour à la livraison</span>
+                      </Button>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div className="space-y-1 rounded-[10px] border border-[#E4E2DD] bg-[#FAF9F7] p-4 text-xs leading-relaxed">
+                        <p className="font-semibold text-[#18181B]">
+                          Coordonnées &amp; facturation
+                        </p>
+                        <p className="text-[#52525B]">{form.email.trim()}</p>
+                        <p className="break-words text-[#52525B]">
+                          {formattedBillingAddress}
+                        </p>
+                      </div>
+
+                      <div className="space-y-1 rounded-[10px] border border-[#E4E2DD] bg-[#FAF9F7] p-4 text-xs leading-relaxed">
+                        <p className="font-semibold text-[#18181B]">
+                          Mode d&apos;expédition retenu
+                        </p>
+                        <p className="font-medium text-[#18181B]">
+                          {selectedOption.label} —{' '}
+                          {formatEuroCents(selectedOption.shippingTotalCents)}
+                        </p>
+                        <p className="text-[#52525B]">
+                          {selectedOption.estimatedDaysLabel}
+                        </p>
+
+                        {selectedOption.zoneCode === 'LOCAL_TOULOUSE' ? (
+                          <div
+                            data-toulouse-pickup-details="true"
+                            className="mt-1 space-y-1 text-[#6B3541]"
+                          >
+                            <p className="flex items-center gap-1 font-semibold">
+                              <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              <span>{selectedOption.pickupDistrict}</span>
+                            </p>
+                            <p>{selectedOption.pickupInstructions}</p>
+                          </div>
+                        ) : (
+                          <div
+                            data-carrier-address-summary="true"
+                            className="mt-1 space-y-1 text-[#52525B]"
+                          >
+                            <p className="break-words">{formattedDeliveryAddress}</p>
+                            {selectedOption.requiresRelayPoint &&
+                            relayPointName.trim() ? (
+                              <p className="font-medium text-[#18181B]">
+                                Point Relais : {relayPointName.trim()}
+                              </p>
+                            ) : null}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <CustomsNoticeCard
+                      customsMode={selectedOption.customsMode}
+                      customsNotice={selectedOption.customsNotice}
+                    />
+
+                    {cart.hasPreorderItems ? (
+                      <div
+                        data-checkout-preorder-notice="true"
+                        className="space-y-1 rounded-[12px] border border-[#E5D3A1] bg-[#FAF3E1] p-4 text-xs leading-relaxed text-[#6E4F0E]"
+                      >
+                        <p className="font-bold">
+                          {cart.isMixedPreorderCart
+                            ? 'Précommande & expédition consolidée'
+                            : 'Article en précommande'}
+                        </p>
+                        {cart.consolidatedShipWindow ? (
+                          <p
+                            data-checkout-consolidated-ship-window="true"
+                            className="font-semibold"
+                          >
+                            {cart.isMixedPreorderCart
+                              ? `Expédition groupée prévue : ${cart.consolidatedShipWindow}`
+                              : `Expédition prévue : ${cart.consolidatedShipWindow}`}
+                          </p>
+                        ) : null}
+                        {cart.preorderShipWindows
+                          .filter((win) => win !== cart.consolidatedShipWindow)
+                          .map((win) => (
+                            <p key={win} className="font-medium">
+                              Fenêtre incluse dans l’envoi groupé : {win}
+                            </p>
+                          ))}
+                        {cart.isMixedPreorderCart ? (
+                          <p>
+                            Votre commande associe des créations en stock et en
+                            précommande : un envoi unique sera effectué à la
+                            disponibilité complète de votre commande.
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null}
+
+                    <ModulePaiementCb
+                      cart={cart}
+                      quote={quote}
+                      storeSettings={storeSettings}
+                      customer={form}
+                      cartItems={storedCart?.items ?? []}
+                      promoCode={storedCart?.promoCode ?? null}
+                      relayPointName={relayPointName}
+                      stripePromise={stripePromise}
+                      hasExternalElementsProvider={Boolean(hasReachedStep3 && stripePromise)}
+                      reservation={activeReservation}
+                      onInitiationStart={() => {
+                        hasAttemptedInitiationRef.current = true;
+                      }}
+                      onReservationCreated={(res) => setActiveReservation(res)}
+                      onReservationCleared={() => {
+                        hasAttemptedInitiationRef.current = false;
+                        setActiveReservation(null);
+                      }}
+                      onPriceChanged={handlePriceChangedFromPayment}
+                      onPaymentConfirmed={() => {
+                        hasAttemptedInitiationRef.current = false;
+                      }}
+                      pollIntervalMs={pollIntervalMs}
+                      maxPollDurationMs={maxPollDurationMs}
+                    />
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E4E2DD] pt-4">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        aria-disabled={isReleasingDraft ? 'true' : undefined}
+                        onClick={() => void goToStep2FromStep3()}
+                      >
+                        Retour au mode de livraison
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        aria-disabled={isReleasingDraft ? 'true' : undefined}
+                        onClick={() => void goToStep1FromStep3()}
+                      >
+                        Modifier mes coordonnées
+                      </Button>
+                    </div>
+                  </section>
+                ) : (
+                  <section
+                    aria-labelledby="checkout-step-3-unavailable-heading"
+                    data-checkout-step="3"
+                    className="space-y-4 rounded-[12px] border border-[#E4E2DD] bg-[#FFFFFF] p-4 sm:p-6"
+                  >
+                    <h2
+                      id="checkout-step-3-unavailable-heading"
+                      className="font-serif text-xl font-semibold text-[#18181B]"
                     >
-                      {cart.isMixedPreorderCart
-                        ? `Expédition groupée prévue : ${cart.consolidatedShipWindow}`
-                        : `Expédition prévue : ${cart.consolidatedShipWindow}`}
+                      3. Récapitulatif et paiement
+                    </h2>
+                    <p className="text-xs leading-relaxed text-[#52525B]">
+                      Aucune option de livraison valide n&apos;est sélectionnée pour
+                      votre destination. Veuillez vérifier votre mode de livraison.
                     </p>
-                  ) : null}
-                  {cart.preorderShipWindows
-                    .filter((win) => win !== cart.consolidatedShipWindow)
-                    .map((win) => (
-                      <p key={win} className="font-medium">
-                        Fenêtre incluse dans l’envoi groupé : {win}
-                      </p>
-                    ))}
-                  {cart.isMixedPreorderCart ? (
-                    <p>
-                      Votre commande associe des créations en stock et en
-                      précommande : un envoi unique sera effectué à la
-                      disponibilité complète de votre commande.
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void goToStep2FromStep3()}
+                    >
+                      Retour à la livraison
+                    </Button>
+                  </section>
+                );
 
-              <div
-                data-checkout-payment-preview="true"
-                className="flex items-start gap-3 rounded-[12px] border border-[#E4E2DD] bg-[#FAF9F7] p-4 text-xs leading-relaxed text-[#52525B]"
-              >
-                <ShieldCheck
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[#7E5E16]"
-                  strokeWidth={1.6}
-                  aria-hidden="true"
-                />
-                <div className="space-y-1">
-                  <p className="font-semibold text-[#18181B]">
-                    Montant total validé par le serveur :{' '}
-                    <span className="tabular-nums">
-                      {formatEuroCents(quote.totalTtcCents)}
-                    </span>
-                  </p>
-                  <p>
-                    Le module de paiement par carte bancaire (Stripe 3DS2) sera
-                    branché dans cette étape lors de la mise en place du
-                    paiement sécurisé.
-                  </p>
-                </div>
-              </div>
+              if (hasReachedStep3 && quote && stripePromise) {
+                const initialAmount =
+                  elementsInitialAmount ??
+                  (quote.totalTtcCents > 0 ? quote.totalTtcCents : 50);
+                return (
+                  <Elements
+                    stripe={stripePromise}
+                    options={{
+                      mode: 'payment',
+                      amount: initialAmount,
+                      currency: 'eur',
+                      locale: 'fr',
+                    }}
+                  >
+                    <StripeElementsAmountSync
+                      amountCents={quote.totalTtcCents}
+                      initialAmountCents={initialAmount}
+                    />
+                    {step2And3Body}
+                  </Elements>
+                );
+              }
 
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E4E2DD] pt-4">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setStep(2)}
-                >
-                  Retour au mode de livraison
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={goToStep1}
-                >
-                  Modifier mes coordonnées
-                </Button>
-              </div>
-            </section>
-          ) : null}
+              return step2And3Body;
+            })()
+          )}
         </div>
 
         <CheckoutSummary

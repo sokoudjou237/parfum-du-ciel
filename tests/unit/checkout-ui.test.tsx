@@ -29,12 +29,92 @@ vi.mock('next/navigation', () => ({
   useRouter: () => mockRouter,
 }));
 
+const mockElementsUpdate = vi.fn();
+const mockElementsSubmit = vi.fn(async () => ({ selectedPaymentMethod: 'card' }));
+const mockConfirmPayment = vi.fn(async () => ({
+  paymentIntent: { id: 'pi_test_1', status: 'succeeded' },
+}));
+const mockLoadStripe = vi.fn(async () => ({
+  confirmPayment: mockConfirmPayment,
+}));
+let mockReturnNullStripeAndElements = false;
+let lastExpressProps: {
+  onClick?: (event: { resolve: () => void; reject: () => void }) => void;
+  onConfirm?: (event: { paymentFailed: (payload?: unknown) => void }) => void;
+} = {};
+
+vi.mock('@stripe/stripe-js', () => ({
+  loadStripe: () => mockLoadStripe(),
+}));
+
+vi.mock('@stripe/react-stripe-js', () => ({
+  Elements: ({
+    children,
+    options,
+  }: {
+    children: React.ReactNode;
+    options?: Record<string, unknown>;
+  }) => (
+    <div
+      data-mock-stripe-elements="true"
+      data-stripe-options={JSON.stringify(options ?? {})}
+    >
+      {children}
+    </div>
+  ),
+  PaymentElement: () => (
+    <div data-mock-payment-element="true">
+      <iframe src="https://js.stripe.com/v3/elements-inner-card" />
+    </div>
+  ),
+  ExpressCheckoutElement: (props: {
+    onClick?: (event: { resolve: () => void; reject: () => void }) => void;
+    onConfirm?: (event: { paymentFailed: (payload?: unknown) => void }) => void;
+  }) => {
+    lastExpressProps = props;
+    return (
+      <div data-mock-express-checkout="true">
+        <button type="button">Apple Pay</button>
+      </div>
+    );
+  },
+  useElements: () =>
+    mockReturnNullStripeAndElements
+      ? null
+      : {
+          update: mockElementsUpdate,
+          submit: mockElementsSubmit,
+        },
+  useStripe: () =>
+    mockReturnNullStripeAndElements
+      ? null
+      : {
+          confirmPayment: mockConfirmPayment,
+        },
+}));
+
 let mountedRoot: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 beforeEach(() => {
   window.localStorage.clear();
+  window.history.replaceState(null, '', '/');
   mockReplace.mockReset();
+  mockElementsUpdate.mockReset();
+  mockElementsSubmit.mockReset().mockResolvedValue({ selectedPaymentMethod: 'card' });
+  mockConfirmPayment.mockReset().mockResolvedValue({
+    paymentIntent: { id: 'pi_test_1', status: 'succeeded' },
+  });
+  mockLoadStripe.mockClear();
+  mockReturnNullStripeAndElements = false;
+  lastExpressProps = {};
+  vi.stubGlobal(
+    'requestAnimationFrame',
+    (cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    },
+  );
 });
 
 afterEach(async () => {
@@ -1027,5 +1107,812 @@ describe('Story 2.1 — Checkout UI (TunnelCheckout, SelecteurLivraison, Checkou
     expect(consolidatedEl?.textContent).toBe(`Expédition groupée prévue : ${lateWindow}`);
     expect(notice?.textContent).toContain(`Fenêtre incluse dans l’envoi groupé : ${earlyWindow}`);
     expect(notice?.textContent?.split(lateWindow).length).toBe(2);
+  });
+});
+
+describe('Story 2.3 — ModulePaiementCb (Deferred Elements, Garde CGV, TTL, 409, Sonde 25s, release-draft)', () => {
+  async function navigateToStep3(
+    root: HTMLDivElement,
+  ): Promise<void> {
+    await act(async () => {
+      setNativeInputValue(
+        root.querySelector('#checkout-email') as HTMLInputElement,
+        'claire@parfumduciel.fr',
+      );
+      setNativeInputValue(
+        root.querySelector('#checkout-first-name') as HTMLInputElement,
+        'Claire',
+      );
+      setNativeInputValue(
+        root.querySelector('#checkout-last-name') as HTMLInputElement,
+        'Dupont',
+      );
+      setNativeInputValue(
+        root.querySelector('#checkout-address-line1') as HTMLInputElement,
+        '18 rue de Bourbon',
+      );
+      setNativeInputValue(
+        root.querySelector('#checkout-postal-code') as HTMLInputElement,
+        '97400',
+      );
+      setNativeInputValue(
+        root.querySelector('#checkout-city') as HTMLInputElement,
+        'Saint-Denis',
+      );
+    });
+
+    await act(async () => {
+      root
+        .querySelector('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+
+    const step2Continue = Array.from(root.querySelectorAll('button')).find((btn) =>
+      btn.textContent?.includes('Continuer vers le récapitulatif'),
+    )!;
+    await act(async () => {
+      step2Continue.click();
+      await Promise.resolve();
+    });
+  }
+
+  it('blocks payment and ExpressCheckout when CGV unchecked, preserves inputs, displays preorder immediate debit & fiscal mention, handles 409 PRICE_CHANGED, TTL banner, and 25s status polling timeout + manual refresh', async () => {
+    writeStoredCart({
+      items: [{ productId: SAMPLE_CART.items[0]!.productId, quantity: 1 }],
+      promoCode: null,
+    });
+
+    const recalculate = vi
+      .fn<RecalculateCheckoutCartAction>()
+      .mockResolvedValue(actionOk(SAMPLE_CART));
+
+    const updatedDromOption: ShippingOptionQuote = {
+      ...DROM_OPTION,
+      effectiveCarrierCents: 1790,
+      shippingTotalCents: 1790,
+    };
+
+    const quoteAction = vi
+      .fn<QuoteCheckoutShippingAction>()
+      .mockResolvedValueOnce(actionOk(makeQuote([DROM_OPTION, TOULOUSE_OPTION], DROM_OPTION)))
+      .mockResolvedValueOnce(
+        actionOk(makeQuote([updatedDromOption, TOULOUSE_OPTION], updatedDromOption)),
+      );
+
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const root = await renderCheckout(
+      <TunnelCheckout
+        storeSettings={DEFAULT_STORE_SETTINGS}
+        recalculateCartAction={recalculate}
+        quoteShippingAction={quoteAction}
+        pollIntervalMs={10}
+        maxPollDurationMs={35}
+      />,
+    );
+
+    await navigateToStep3(root);
+
+    // Above CGV: preorder immediate debit, fiscal mention, customs notice
+    expect(root.querySelector('[data-preorder-immediate-debit="true"]')?.textContent).toContain(
+      'Débit immédiat',
+    );
+    expect(root.querySelector('[data-checkout-fiscal-recap="true"]')?.textContent).toContain(
+      'art. 293 B du CGI',
+    );
+    expect(root.querySelector('[data-customs-notice="true"]')?.textContent).toContain(
+      'octroi de mer',
+    );
+
+    const cgvCheckbox = root.querySelector('[data-cgv-checkbox="true"]') as HTMLInputElement;
+    expect(cgvCheckbox.checked).toBe(false);
+    const cgvLink = root.querySelector('[data-cgv-link="true"]') as HTMLAnchorElement;
+    expect(cgvLink.getAttribute('href')).toBe('/cgv');
+    expect(cgvLink.getAttribute('target')).toBe('_blank');
+    expect(cgvLink.textContent).toContain('(nouvel onglet)');
+
+    const payCta = root.querySelector('[data-pay-cta="true"]') as HTMLButtonElement;
+    expect(payCta.textContent).toContain('Payer');
+    expect(payCta.textContent).toContain('44,90');
+    expect(payCta.textContent).toContain('commande avec obligation de paiement');
+    expect(payCta.className).not.toContain('opacity-50');
+
+    // Click Pay without checking CGV -> 0 fetch calls, focus on CGV, #B91C1C assertive alert
+    await act(async () => {
+      payCta.click();
+      await Promise.resolve();
+    });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(cgvCheckbox);
+    const cgvAlert = root.querySelector('[data-cgv-error="true"]');
+    expect(cgvAlert?.getAttribute('aria-live')).toBe('assertive');
+    expect(cgvAlert?.textContent).toContain('Veuillez accepter les CGV pour continuer');
+
+    // Check CGV and submit -> mock 409 PRICE_CHANGED
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ok: false,
+          code: 'CONFLICT',
+          reason: 'PRICE_CHANGED',
+          message: 'Le montant de votre commande a évolué depuis votre dernier calcul.',
+          details: { expectedTotalTtcCents: 4490, serverTotalTtcCents: 4990 },
+        }),
+        { status: 409, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+
+    await act(async () => {
+      cgvCheckbox.click();
+    });
+    await act(async () => {
+      payCta.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(root.querySelector('[data-payment-error="true"]')?.textContent).toContain(
+      'montant de votre commande a évolué',
+    );
+    expect(payCta.textContent).toContain('49,90');
+
+    // Retry Pay -> 200 initiate-payment, TTL banner (14:35 Europe/Paris), polling timeout -> Actualiser le statut + /contact -> manual refresh CONFIRMED
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            data: {
+              checkoutIntentId: 'intent-1',
+              paymentIntentId: 'pi_1',
+              clientSecret: 'cs_test_1',
+              amountCents: 4990,
+              currency: 'eur',
+              orderType: 'PREORDER',
+              consolidatedShipWindow: 'Expédition estimée mi-décembre 2026',
+              reservationTtlMinutes: 10,
+              expiresAt: '2026-11-28T13:35:00.000Z', // 14:35 Europe/Paris
+              quote: makeQuote([updatedDromOption], updatedDromOption),
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+      .mockImplementation(async (input) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.includes('/api/checkout/status')) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              data: {
+                checkoutIntentId: 'intent-1',
+                status: 'PAYMENT_CREATED',
+                isConfirmed: false,
+                isTerminalFailure: false,
+                totalTtcCents: 4990,
+                currency: 'eur',
+                orderType: 'PREORDER',
+                consolidatedShipWindow: null,
+                expiresAt: '2026-11-28T13:35:00.000Z',
+                confirmedAt: null,
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response('{}', { status: 404 });
+      });
+
+    await act(async () => {
+      payCta.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const ttlBanner = root.querySelector('[data-ttl-banner="true"]');
+    expect(ttlBanner?.getAttribute('aria-live')).toBe('polite');
+    expect(ttlBanner?.textContent).toContain('Vos articles sont réservés jusqu’à');
+    expect(root.querySelector('[data-ttl-time="true"]')?.textContent).toBe('14:35');
+    expect(root.querySelector('[data-ttl-time="true"]')?.className).toContain('tabular-nums');
+
+    // Wait for fast test polling timeout
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 90));
+    });
+
+    expect(root.querySelector('[data-payment-polling-timeout="true"]')).not.toBeNull();
+    const refreshBtn = root.querySelector('[data-refresh-payment-status="true"]') as HTMLButtonElement;
+    const contactLink = root.querySelector('[data-payment-contact-link="true"]') as HTMLAnchorElement;
+    expect(refreshBtn.textContent).toContain('Actualiser le statut');
+    expect(contactLink.getAttribute('href')).toBe('/contact');
+
+    // Manual refresh returns CONFIRMED -> clears localStorage cart
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          data: {
+            checkoutIntentId: 'intent-1',
+            status: 'CONFIRMED',
+            isConfirmed: true,
+            isTerminalFailure: false,
+            totalTtcCents: 4990,
+            currency: 'eur',
+            orderType: 'PREORDER',
+            consolidatedShipWindow: null,
+            expiresAt: '2026-11-28T13:35:00.000Z',
+            confirmedAt: '2026-11-28T13:26:00.000Z',
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+
+    await act(async () => {
+      refreshBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(root.querySelector('[data-payment-confirmed="true"]')).not.toBeNull();
+    expect(window.localStorage.getItem(CART_STORAGE_KEY)).toBeNull();
+  });
+
+  it('mounts Deferred Elements only at Step 3, sets title on Stripe iframes, updates elements on Step 2 total change, focuses #B91C1C alert on 3DS2 failure, and calls release-draft when returning to Step 2', async () => {
+    writeStoredCart({
+      items: [{ productId: SAMPLE_CART.items[0]!.productId, quantity: 1 }],
+      promoCode: null,
+    });
+
+    const recalculate = vi
+      .fn<RecalculateCheckoutCartAction>()
+      .mockResolvedValue(actionOk(SAMPLE_CART));
+
+    const quoteAction = vi
+      .fn<QuoteCheckoutShippingAction>()
+      .mockResolvedValueOnce(actionOk(makeQuote([DROM_OPTION, TOULOUSE_OPTION], DROM_OPTION)))
+      .mockResolvedValueOnce(actionOk(makeQuote([DROM_OPTION, TOULOUSE_OPTION], TOULOUSE_OPTION)));
+
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/checkout/initiate-payment')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            data: {
+              checkoutIntentId: 'intent-stripe-1',
+              paymentIntentId: 'pi_stripe_1',
+              clientSecret: 'cs_stripe_1',
+              amountCents: 4490,
+              currency: 'eur',
+              orderType: 'PREORDER',
+              consolidatedShipWindow: null,
+              reservationTtlMinutes: 10,
+              expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+              quote: makeQuote([DROM_OPTION, TOULOUSE_OPTION], DROM_OPTION),
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.includes('/api/checkout/release-draft')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            data: {
+              releasedIntentsCount: 1,
+              releasedReservationsCount: 1,
+              releasedRedemptionsCount: 0,
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const root = await renderCheckout(
+      <TunnelCheckout
+        storeSettings={DEFAULT_STORE_SETTINGS}
+        recalculateCartAction={recalculate}
+        quoteShippingAction={quoteAction}
+        stripePublishableKey="pk_test_mock_123"
+      />,
+    );
+
+    // Step 1: Elements not mounted
+    expect(root.querySelector('[data-mock-stripe-elements="true"]')).toBeNull();
+
+    await navigateToStep3(root);
+
+    // Step 3: Deferred Elements mounted with mode=payment, eur, fr and zero initiate-payment before submit
+    const elementsHost = root.querySelector('[data-mock-stripe-elements="true"]');
+    expect(elementsHost).not.toBeNull();
+    expect(elementsHost?.getAttribute('data-stripe-options')).toContain('"mode":"payment"');
+    expect(elementsHost?.getAttribute('data-stripe-options')).toContain('"currency":"eur"');
+    expect(elementsHost?.getAttribute('data-stripe-options')).toContain('"amount":4490');
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // MutationObserver added `title` to Stripe iframe
+    const stripeIframe = root.querySelector('iframe');
+    expect(stripeIframe?.getAttribute('title')).toBe(
+      'Formulaire sécurisé de paiement par carte bancaire',
+    );
+
+    // ExpressCheckout blocked until CGV checked
+    expect(root.querySelector('[data-mock-express-checkout="true"]')).toBeNull();
+    await act(async () => {
+      (root.querySelector('[data-cgv-checkbox="true"]') as HTMLInputElement).click();
+    });
+    expect(root.querySelector('[data-mock-express-checkout="true"]')).not.toBeNull();
+
+    // 3DS2 failure focuses #B91C1C payment error alert
+    mockConfirmPayment.mockResolvedValueOnce({
+      error: { message: 'Authentification 3D Secure refusée.' },
+    } as never);
+
+    await act(async () => {
+      (root.querySelector('[data-pay-cta="true"]') as HTMLButtonElement).click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const paymentErrorEl = root.querySelector('[data-payment-error="true"]') as HTMLElement;
+    expect(paymentErrorEl?.textContent).toContain('Authentification 3D Secure refusée.');
+    expect(document.activeElement).toBe(paymentErrorEl);
+
+    // Return Step 3 -> Step 2 after active reservation -> calls /api/checkout/release-draft
+    const backStep2Btn = Array.from(root.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Retour à la livraison'),
+    )!;
+    await act(async () => {
+      backStep2Btn.click();
+      await Promise.resolve();
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/checkout/release-draft',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(root.querySelector('[data-checkout-step="2"]')).not.toBeNull();
+
+    // Changing shipping rate on Step 2 calls elements.update({ amount: 3200 })
+    await act(async () => {
+      (root.querySelector('[data-shipping-option="LOCAL_TOULOUSE"]') as HTMLElement).click();
+      await Promise.resolve();
+    });
+    expect(mockElementsUpdate).toHaveBeenCalledWith({ amount: 3200 });
+  });
+
+  it('guards ExpressCheckout onClick/onConfirm (calling paymentFailed & omitting billing_details), guards Stripe loading and double-submit during polling, and releases in-flight initiation on Step 3 -> Step 2', async () => {
+    writeStoredCart({
+      items: [{ productId: SAMPLE_CART.items[0]!.productId, quantity: 1 }],
+      promoCode: null,
+    });
+
+    const recalculate = vi
+      .fn<RecalculateCheckoutCartAction>()
+      .mockResolvedValue(actionOk(SAMPLE_CART));
+    const quoteAction = vi
+      .fn<QuoteCheckoutShippingAction>()
+      .mockResolvedValue(actionOk(makeQuote([DROM_OPTION], DROM_OPTION)));
+
+    let resolveInFlightInit: ((res: Response) => void) | null = null;
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/checkout/initiate-payment')) {
+        return new Promise<Response>((resolve) => {
+          resolveInFlightInit = resolve;
+        });
+      }
+      if (url.includes('/api/checkout/release-draft')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            data: { releasedIntentsCount: 1, releasedReservationsCount: 1, releasedRedemptionsCount: 0 },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.includes('/api/checkout/status')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            data: {
+              checkoutIntentId: 'intent-1',
+              status: 'PAYMENT_CREATED',
+              isConfirmed: false,
+              isTerminalFailure: false,
+              totalTtcCents: 4490,
+              currency: 'eur',
+              orderType: 'PREORDER',
+              consolidatedShipWindow: null,
+              expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+              confirmedAt: null,
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // 1. Stripe still loading (null) -> Pay CTA shows calm loading message without calling fetch
+    mockReturnNullStripeAndElements = true;
+    const root = await renderCheckout(
+      <TunnelCheckout
+        storeSettings={DEFAULT_STORE_SETTINGS}
+        recalculateCartAction={recalculate}
+        quoteShippingAction={quoteAction}
+        stripePublishableKey="pk_test_mock_123"
+        pollIntervalMs={40}
+        maxPollDurationMs={120}
+      />,
+    );
+    await navigateToStep3(root);
+
+    await act(async () => {
+      (root.querySelector('[data-cgv-checkbox="true"]') as HTMLInputElement).click();
+    });
+    await act(async () => {
+      (root.querySelector('[data-pay-cta="true"]') as HTMLButtonElement).click();
+      await Promise.resolve();
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(root.querySelector('[data-payment-error="true"]')?.textContent).toContain(
+      'en cours de chargement',
+    );
+
+    // 2. Stripe ready -> ExpressCheckout onClick & onConfirm failure triggers paymentFailed and omits billing_details
+    await act(async () => {
+      mountedRoot?.unmount();
+    });
+    mountedRoot = null;
+    root.remove();
+    container = null;
+
+    mockReturnNullStripeAndElements = false;
+    const rootReady = await renderCheckout(
+      <TunnelCheckout
+        storeSettings={DEFAULT_STORE_SETTINGS}
+        recalculateCartAction={recalculate}
+        quoteShippingAction={quoteAction}
+        stripePublishableKey="pk_test_mock_123"
+        pollIntervalMs={40}
+        maxPollDurationMs={120}
+      />,
+    );
+    await navigateToStep3(rootReady);
+    await act(async () => {
+      (rootReady.querySelector('[data-cgv-checkbox="true"]') as HTMLInputElement).click();
+    });
+
+    const resolveFn = vi.fn();
+    const rejectFn = vi.fn();
+    lastExpressProps.onClick?.({ resolve: resolveFn, reject: rejectFn });
+    expect(resolveFn).toHaveBeenCalledTimes(1);
+
+    mockConfirmPayment.mockResolvedValueOnce({
+      error: { message: 'Wallet annulé.' },
+    } as never);
+    const paymentFailedFn = vi.fn();
+    await act(async () => {
+      const expressConfirmPromise = lastExpressProps.onConfirm?.({
+        paymentFailed: paymentFailedFn,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+      resolveInFlightInit?.(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            data: {
+              checkoutIntentId: 'intent-express-1',
+              paymentIntentId: 'pi_express_1',
+              clientSecret: 'cs_express_1',
+              amountCents: 4490,
+              currency: 'eur',
+              orderType: 'PREORDER',
+              consolidatedShipWindow: null,
+              reservationTtlMinutes: 10,
+              expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+              quote: makeQuote([DROM_OPTION], DROM_OPTION),
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+      await expressConfirmPromise;
+    });
+    expect(paymentFailedFn).toHaveBeenCalledWith({ reason: 'fail' });
+    expect(mockConfirmPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        confirmParams: expect.not.objectContaining({
+          payment_method_data: expect.anything(),
+        }),
+      }),
+    );
+
+    // 3. Double-submit guard during phase === 'polling' + calm checking CTA label
+    const initCountBeforeSuccess = fetchMock.mock.calls.filter(([u]) =>
+      String(u).includes('/api/checkout/initiate-payment'),
+    ).length;
+
+    await act(async () => {
+      (rootReady.querySelector('[data-pay-cta="true"]') as HTMLButtonElement).click();
+      await Promise.resolve();
+      await Promise.resolve();
+      resolveInFlightInit?.(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            data: {
+              checkoutIntentId: 'intent-poll-1',
+              paymentIntentId: 'pi_poll_1',
+              clientSecret: 'cs_poll_1',
+              amountCents: 4490,
+              currency: 'eur',
+              orderType: 'PREORDER',
+              consolidatedShipWindow: null,
+              reservationTtlMinutes: 10,
+              expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+              quote: makeQuote([DROM_OPTION], DROM_OPTION),
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const payCta = rootReady.querySelector('[data-pay-cta="true"]') as HTMLButtonElement;
+    expect(payCta.textContent).toContain('Vérification du paiement en cours');
+    await act(async () => {
+      payCta.click();
+      await Promise.resolve();
+    });
+    const initCountAfterPollingClick = fetchMock.mock.calls.filter(([u]) =>
+      String(u).includes('/api/checkout/initiate-payment'),
+    ).length;
+    expect(initCountAfterPollingClick).toBe(initCountBeforeSuccess + 1);
+
+    // 4. Leaving Step 3 while initiate-payment is in flight triggers release-draft
+    // First unmount/reset into fresh checkout without external Elements
+    await act(async () => {
+      mountedRoot?.unmount();
+    });
+    mountedRoot = null;
+    rootReady.remove();
+    container = null;
+    fetchMock.mockClear();
+    resolveInFlightInit = null;
+
+    const root2 = await renderCheckout(
+      <TunnelCheckout
+        storeSettings={DEFAULT_STORE_SETTINGS}
+        recalculateCartAction={recalculate}
+        quoteShippingAction={quoteAction}
+      />,
+    );
+    await navigateToStep3(root2);
+    await act(async () => {
+      (root2.querySelector('[data-cgv-checkbox="true"]') as HTMLInputElement).click();
+    });
+    await act(async () => {
+      (root2.querySelector('[data-pay-cta="true"]') as HTMLButtonElement).click();
+      await Promise.resolve();
+    });
+    const backBtn = Array.from(root2.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Retour à la livraison'),
+    )!;
+    await act(async () => {
+      backBtn.click();
+      await Promise.resolve();
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/checkout/release-draft',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    await act(async () => {
+      resolveInFlightInit?.(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            data: {
+              checkoutIntentId: 'intent-late-1',
+              paymentIntentId: 'pi_late_1',
+              clientSecret: 'cs_late_1',
+              amountCents: 4490,
+              currency: 'eur',
+              orderType: 'PREORDER',
+              consolidatedShipWindow: null,
+              reservationTtlMinutes: 10,
+              expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+              quote: makeQuote([DROM_OPTION], DROM_OPTION),
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+      await Promise.resolve();
+    });
+  });
+
+  it('handles 3DS2 redirect return (?payment_return=1 / ?redirect_status=failed): suppresses empty-cart redirect, strips query params, focuses error, handles 404 & EXPIRED_REFUNDED & confirmed', async () => {
+    // 1. redirect_status=failed with empty cart -> no /collections/toutes redirect, strips URL, focuses error
+    window.history.replaceState(
+      null,
+      '',
+      '/commande?payment_return=1&redirect_status=failed&payment_intent_client_secret=secret_abc',
+    );
+    const root1 = await renderCheckout(
+      <TunnelCheckout
+        storeSettings={DEFAULT_STORE_SETTINGS}
+        recalculateCartAction={vi.fn()}
+        quoteShippingAction={vi.fn()}
+      />,
+    );
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(window.location.search).toBe('');
+    const errEl = root1.querySelector('[data-payment-error="true"]') as HTMLElement;
+    expect(errEl?.textContent).toContain('3D Secure');
+    expect(document.activeElement).toBe(errEl);
+
+    await act(async () => {
+      mountedRoot?.unmount();
+    });
+    mountedRoot = null;
+    root1.remove();
+    container = null;
+
+    // 2. ?payment_return=1 -> 404 stops immediately with focused error
+    window.history.replaceState(null, '', '/commande?payment_return=1');
+    const fetch404 = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({ ok: false, message: 'Aucune tentative de paiement trouvée.' }),
+        { status: 404, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetch404);
+    const root2 = await renderCheckout(
+      <TunnelCheckout
+        storeSettings={DEFAULT_STORE_SETTINGS}
+        recalculateCartAction={vi.fn()}
+        quoteShippingAction={vi.fn()}
+        pollIntervalMs={10}
+        maxPollDurationMs={100}
+      />,
+    );
+    expect(fetch404).toHaveBeenCalledTimes(1);
+    expect(root2.querySelector('[data-payment-error="true"]')?.textContent).toContain(
+      'Aucune tentative',
+    );
+
+    await act(async () => {
+      mountedRoot?.unmount();
+    });
+    mountedRoot = null;
+    root2.remove();
+    container = null;
+
+    // 3. ?payment_return=1 -> timeout -> Actualiser le statut -> EXPIRED_REFUNDED message, and confirmed clears cart
+    window.history.replaceState(null, '', '/commande?payment_return=1');
+    const fetchTimeoutThenRefund = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            data: {
+              checkoutIntentId: 'intent-ret-1',
+              status: 'PAYMENT_CREATED',
+              isConfirmed: false,
+              isTerminalFailure: false,
+              totalTtcCents: 4490,
+              currency: 'eur',
+              orderType: 'PREORDER',
+              consolidatedShipWindow: null,
+              expiresAt: new Date(Date.now() + 60_000).toISOString(),
+              confirmedAt: null,
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            data: {
+              checkoutIntentId: 'intent-ret-1',
+              status: 'EXPIRED_REFUNDED',
+              isConfirmed: false,
+              isTerminalFailure: true,
+              totalTtcCents: 4490,
+              currency: 'eur',
+              orderType: 'PREORDER',
+              consolidatedShipWindow: null,
+              expiresAt: new Date(Date.now() - 60_000).toISOString(),
+              confirmedAt: null,
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+    vi.stubGlobal('fetch', fetchTimeoutThenRefund);
+
+    const root3 = await renderCheckout(
+      <TunnelCheckout
+        storeSettings={DEFAULT_STORE_SETTINGS}
+        recalculateCartAction={vi.fn()}
+        quoteShippingAction={vi.fn()}
+        pollIntervalMs={30}
+        maxPollDurationMs={20}
+      />,
+    );
+
+    const refreshBtn = root3.querySelector('[data-refresh-payment-status="true"]') as HTMLButtonElement;
+    expect(refreshBtn).not.toBeNull();
+    await act(async () => {
+      refreshBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(root3.querySelector('[data-payment-error="true"]')?.textContent).toContain(
+      'remboursé automatiquement',
+    );
+
+    await act(async () => {
+      mountedRoot?.unmount();
+    });
+    mountedRoot = null;
+    root3.remove();
+    container = null;
+
+    // 4. ?payment_return=1 -> CONFIRMED clears localStorage cart
+    writeStoredCart({
+      items: [{ productId: SAMPLE_CART.items[0]!.productId, quantity: 1 }],
+      promoCode: null,
+    });
+    window.history.replaceState(null, '', '/commande?payment_return=1');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            data: {
+              checkoutIntentId: 'intent-ret-2',
+              status: 'CONFIRMED',
+              isConfirmed: true,
+              isTerminalFailure: false,
+              totalTtcCents: 4490,
+              currency: 'eur',
+              orderType: 'PREORDER',
+              consolidatedShipWindow: null,
+              expiresAt: new Date(Date.now() + 60_000).toISOString(),
+              confirmedAt: new Date().toISOString(),
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      ),
+    );
+    const root4 = await renderCheckout(
+      <TunnelCheckout
+        storeSettings={DEFAULT_STORE_SETTINGS}
+        recalculateCartAction={vi.fn()}
+        quoteShippingAction={vi.fn()}
+      />,
+    );
+    expect(root4.querySelector('[data-payment-confirmed="true"]')).not.toBeNull();
+    expect(window.localStorage.getItem(CART_STORAGE_KEY)).toBeNull();
   });
 });

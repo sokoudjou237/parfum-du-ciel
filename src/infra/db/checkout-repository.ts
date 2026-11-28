@@ -18,6 +18,7 @@ import {
 } from '@/db/schema';
 import { resolveMediaUrl } from '@/lib/media-url';
 import type {
+  CheckoutIntentStatusRecord,
   CheckoutRepository,
   CheckoutReservationTransactionContext,
   InsertCheckoutIntentRecord,
@@ -96,13 +97,21 @@ async function releaseSessionRowsInTx(
           inArray(checkoutIntents.status, ['INITIATED', 'PAYMENT_CREATED']),
         ),
       )
-      .returning({ id: checkoutIntents.id }),
+      .returning({
+        id: checkoutIntents.id,
+        paymentIntentId: checkoutIntents.paymentIntentId,
+      }),
   ]);
+
+  const releasedPaymentIntentIds = releasedIntents
+    .map((row) => row.paymentIntentId)
+    .filter((id): id is string => typeof id === 'string' && id.length > 0);
 
   return {
     releasedIntentsCount: releasedIntents.length,
     releasedReservationsCount: releasedReservations.length,
     releasedRedemptionsCount: releasedRedemptions.length,
+    ...(releasedPaymentIntentIds.length > 0 ? { releasedPaymentIntentIds } : {}),
   };
 }
 
@@ -494,6 +503,175 @@ export function createPgCheckoutRepository(): CheckoutRepository {
         await acquireSessionAdvisoryLock(tx, sessionTokenHash);
         return releaseSessionRowsInTx(tx, sessionTokenHash, now);
       });
+    },
+
+    async attachPaymentIntent(params: {
+      checkoutIntentId: string;
+      paymentIntentId: string;
+      now: Date;
+    }): Promise<boolean> {
+      const db = getDb();
+      if (!db) {
+        throw new Error('DATABASE_URL is not configured');
+      }
+      if (!UUID_REGEX.test(params.checkoutIntentId)) {
+        return false;
+      }
+
+      const updated = await db
+        .update(checkoutIntents)
+        .set({
+          paymentIntentId: params.paymentIntentId,
+          status: 'PAYMENT_CREATED',
+          updatedAt: params.now,
+        })
+        .where(
+          and(
+            eq(checkoutIntents.id, params.checkoutIntentId),
+            eq(checkoutIntents.status, 'INITIATED'),
+          ),
+        )
+        .returning({ id: checkoutIntents.id });
+
+      return updated.length > 0;
+    },
+
+    async releaseCheckoutIntentById(params: {
+      checkoutIntentId: string;
+      now: Date;
+    }): Promise<boolean> {
+      const db = getDb();
+      if (!db) {
+        throw new Error('DATABASE_URL is not configured');
+      }
+      if (!UUID_REGEX.test(params.checkoutIntentId)) {
+        return false;
+      }
+
+      return db.transaction(async (tx) => {
+        const [target] = await tx
+          .select({
+            id: checkoutIntents.id,
+            sessionTokenHash: checkoutIntents.checkoutSessionTokenHash,
+          })
+          .from(checkoutIntents)
+          .where(eq(checkoutIntents.id, params.checkoutIntentId))
+          .limit(1);
+
+        if (!target) {
+          return false;
+        }
+
+        await acquireSessionAdvisoryLock(tx, target.sessionTokenHash);
+
+        const releasedIntents = await tx
+          .update(checkoutIntents)
+          .set({
+            status: 'RELEASED',
+            releasedAt: params.now,
+            updatedAt: params.now,
+          })
+          .where(
+            and(
+              eq(checkoutIntents.id, params.checkoutIntentId),
+              inArray(checkoutIntents.status, ['INITIATED', 'PAYMENT_CREATED']),
+            ),
+          )
+          .returning({ id: checkoutIntents.id });
+
+        if (releasedIntents.length === 0) {
+          return false;
+        }
+
+        await Promise.all([
+          tx
+            .update(stockReservations)
+            .set({
+              status: 'RELEASED',
+              releasedAt: params.now,
+              updatedAt: params.now,
+            })
+            .where(
+              and(
+                eq(stockReservations.checkoutIntentId, params.checkoutIntentId),
+                eq(stockReservations.status, 'RESERVED'),
+              ),
+            ),
+          tx
+            .update(promotionRedemptions)
+            .set({
+              status: 'RELEASED',
+              releasedAt: params.now,
+              updatedAt: params.now,
+            })
+            .where(
+              and(
+                eq(promotionRedemptions.checkoutIntentId, params.checkoutIntentId),
+                eq(promotionRedemptions.status, 'RESERVED'),
+              ),
+            ),
+        ]);
+
+        return true;
+      });
+    },
+
+    async findLatestCheckoutIntentBySession(params: {
+      sessionTokenHash: string;
+      checkoutIntentId?: string | null;
+    }): Promise<CheckoutIntentStatusRecord | null> {
+      const db = getDb();
+      if (!db) {
+        throw new Error('DATABASE_URL is not configured');
+      }
+
+      const validIntentId =
+        params.checkoutIntentId && UUID_REGEX.test(params.checkoutIntentId)
+          ? params.checkoutIntentId
+          : null;
+
+      const whereClause = validIntentId
+        ? and(
+            eq(checkoutIntents.checkoutSessionTokenHash, params.sessionTokenHash),
+            eq(checkoutIntents.id, validIntentId),
+          )
+        : eq(checkoutIntents.checkoutSessionTokenHash, params.sessionTokenHash);
+
+      const rows = await db
+        .select({
+          id: checkoutIntents.id,
+          status: checkoutIntents.status,
+          paymentIntentId: checkoutIntents.paymentIntentId,
+          orderType: checkoutIntents.orderType,
+          consolidatedShipWindow: checkoutIntents.consolidatedShipWindow,
+          totalTtcCents: checkoutIntents.totalTtcCents,
+          currency: checkoutIntents.currency,
+          expiresAt: checkoutIntents.expiresAt,
+          confirmedAt: checkoutIntents.confirmedAt,
+          releasedAt: checkoutIntents.releasedAt,
+        })
+        .from(checkoutIntents)
+        .where(whereClause)
+        .orderBy(desc(checkoutIntents.createdAt))
+        .limit(1);
+
+      const row = rows[0];
+      if (!row) {
+        return null;
+      }
+
+      return {
+        id: row.id,
+        status: row.status,
+        paymentIntentId: row.paymentIntentId,
+        orderType: row.orderType,
+        consolidatedShipWindow: row.consolidatedShipWindow,
+        totalTtcCents: row.totalTtcCents,
+        currency: 'eur',
+        expiresAt: row.expiresAt,
+        confirmedAt: row.confirmedAt,
+        releasedAt: row.releasedAt,
+      };
     },
   };
 }

@@ -1,12 +1,14 @@
 import type {
   CheckoutCustomerSnapshot,
   CheckoutIntentItemSnapshot,
+  CheckoutIntentStatus,
   CheckoutPricingSnapshot,
   CheckoutShippingSnapshot,
   OrderType,
   StoreSettingsRow,
 } from '@/db/schema';
 import type { ActionErrorCode } from '@/lib/action-result';
+import { buildRateLimitKey } from '@/lib/client-ip';
 import {
   computeProductAvailability,
   type ProductAvailabilityResult,
@@ -23,13 +25,21 @@ import {
   type ShippingZoneWithRatesRecord,
 } from '@/modules/pricing-shipping';
 import type { StoreSettings } from '@/modules/settings';
+import type { PaymentProvider, RateLimitStore } from '@/ports';
 import {
+  CHECKOUT_SESSION_COOKIE_NAME,
   computeCustomerKeyHash,
+  generateCheckoutSessionToken,
   generateRecoveryToken,
+  isProductionRuntime,
   resolveCheckoutHmacSecret,
   sha256Hex,
+  signCheckoutSessionCookie,
+  verifyCheckoutSessionCookie,
+  type CheckoutSessionCookiePayload,
 } from './crypto';
 import type {
+  CheckoutIntentStatusRecord,
   CheckoutRepository,
   CheckoutReservationTransactionContext,
   InsertCheckoutIntentRecord,
@@ -38,8 +48,10 @@ import type {
   PromotionUsageCounts,
 } from './repository';
 import {
+  MAX_CHECKOUT_UNITS_PER_SESSION,
   checkoutCustomerInputSchema,
   checkoutShippingSelectionInputSchema,
+  initiatePaymentRequestSchema,
   normalizeGuestEmail,
   releaseCheckoutDraftInputSchema,
   reserveCheckoutIntentInputSchema,
@@ -47,7 +59,10 @@ import {
   type CheckoutErrorDetails,
   type CheckoutErrorReason,
   type CheckoutOrderResult,
+  type CheckoutPaymentStatusResult,
   type CheckoutShippingSelectionInput,
+  type InitiatePaymentRequest,
+  type InitiatePaymentResult,
   type ReleaseCheckoutDraftInput,
   type ReleaseCheckoutDraftResult,
   type ReserveCheckoutIntentInput,
@@ -55,24 +70,36 @@ import {
 } from './schema';
 
 export {
+  CHECKOUT_SESSION_COOKIE_NAME,
+  MAX_CHECKOUT_UNITS_PER_SESSION,
   checkoutCustomerInputSchema,
   checkoutShippingSelectionInputSchema,
   computeCustomerKeyHash,
+  generateCheckoutSessionToken,
+  initiatePaymentRequestSchema,
+  isProductionRuntime,
   normalizeGuestEmail,
   releaseCheckoutDraftInputSchema,
   reserveCheckoutIntentInputSchema,
   resolveCheckoutHmacSecret,
   sha256Hex,
+  signCheckoutSessionCookie,
+  verifyCheckoutSessionCookie,
 };
 
 export type {
   CheckoutCustomerInput,
   CheckoutErrorDetails,
   CheckoutErrorReason,
+  CheckoutIntentStatusRecord,
   CheckoutOrderResult,
+  CheckoutPaymentStatusResult,
   CheckoutRepository,
   CheckoutReservationTransactionContext,
+  CheckoutSessionCookiePayload,
   CheckoutShippingSelectionInput,
+  InitiatePaymentRequest,
+  InitiatePaymentResult,
   InsertCheckoutIntentRecord,
   InsertPromotionRedemptionRecord,
   InsertStockReservationRecord,
@@ -83,6 +110,16 @@ export type {
   ReserveCheckoutIntentResult,
 };
 
+export const CHECKOUT_INITIATE_RATE_LIMIT_MAX = 15;
+export const CHECKOUT_INITIATE_RATE_LIMIT_WINDOW_SECONDS = 15 * 60;
+
+export interface InitiatePaymentContext {
+  clientIpKey: string;
+  checkoutSessionToken: string;
+  userId?: string | null;
+  now?: Date;
+}
+
 export interface CheckoutOrdersModule {
   reserveCheckoutIntent(
     rawInput: unknown,
@@ -92,12 +129,25 @@ export interface CheckoutOrdersModule {
     rawInput: unknown,
     now?: Date,
   ): Promise<CheckoutOrderResult<ReleaseCheckoutDraftResult>>;
+  initiatePayment(
+    rawInput: unknown,
+    context: InitiatePaymentContext,
+  ): Promise<CheckoutOrderResult<InitiatePaymentResult>>;
+  getPaymentStatus(
+    rawInput: {
+      checkoutSessionToken: string;
+      checkoutIntentId?: string | null;
+    },
+    now?: Date,
+  ): Promise<CheckoutOrderResult<CheckoutPaymentStatusResult>>;
 }
 
 export interface CheckoutOrdersModuleDeps {
   repository: CheckoutRepository;
   getStoreSettings: () => Promise<StoreSettings>;
   getHmacSecret?: () => string;
+  rateLimitStore?: RateLimitStore;
+  paymentProvider?: PaymentProvider;
 }
 
 class CheckoutRollbackError extends Error {
@@ -201,6 +251,19 @@ function validateShippingZones(
   return valid;
 }
 
+function isConfirmedStatus(status: CheckoutIntentStatus): boolean {
+  return status === 'CONFIRMED' || status === 'EXPIRED_RECOVERY_CONFIRMED';
+}
+
+function isTerminalFailureStatus(status: CheckoutIntentStatus): boolean {
+  return (
+    status === 'EXPIRED' ||
+    status === 'EXPIRED_REFUNDED' ||
+    status === 'OVERSOLD_REFUNDED' ||
+    status === 'RELEASED'
+  );
+}
+
 /**
  * Atomic checkout reservation domain module adhering to AD-1, AD-2, AD-3.
  * Executes stock, preorder quota, promotion redemption, shipping, and price checks
@@ -209,89 +272,70 @@ function validateShippingZones(
 export function createCheckoutOrdersModule(
   deps: CheckoutOrdersModuleDeps,
 ): CheckoutOrdersModule {
-  return {
-    async reserveCheckoutIntent(
-      rawInput: unknown,
-      now = new Date(),
-    ): Promise<CheckoutOrderResult<ReserveCheckoutIntentResult>> {
-      const parsed = reserveCheckoutIntentInputSchema.safeParse(rawInput);
-      if (!parsed.success) {
-        const fieldErrors: Record<string, string> = {};
-        for (const issue of parsed.error.issues) {
-          const key = issue.path.join('.') || 'form';
-          if (!fieldErrors[key]) {
-            fieldErrors[key] = issue.message;
+  async function executeReservation(
+    input: ReserveCheckoutIntentInput,
+    now: Date,
+  ): Promise<
+    CheckoutOrderResult<{
+      reservation: ReserveCheckoutIntentResult;
+      supersededPaymentIntentIds: string[];
+    }>
+  > {
+    const normalizedEmail = normalizeGuestEmail(input.customer.email);
+    const sessionTokenHash = sha256Hex(input.checkoutSessionToken);
+
+    let hmacSecret: string;
+    try {
+      hmacSecret = deps.getHmacSecret
+        ? deps.getHmacSecret()
+        : resolveCheckoutHmacSecret();
+    } catch {
+      console.error('[checkout-orders] missing CHECKOUT_HMAC_SECRET in production');
+      return checkoutError(
+        'INTERNAL_ERROR',
+        'INTERNAL_ERROR',
+        'La configuration de sécurité du paiement est incomplète.',
+      );
+    }
+
+    const customerKeyHash = computeCustomerKeyHash({
+      userId: input.userId ?? null,
+      normalizedEmail,
+      hmacSecret,
+    });
+
+    const mergedItems = mergeRequestedItems(input.items);
+    const sortedUniqueProductIds = Array.from(
+      new Set(mergedItems.map((item) => item.productId)),
+    ).sort((a, b) => a.localeCompare(b));
+
+    try {
+      const txResult = await deps.repository.withTransaction(async (tx) => {
+        // 0. Serialize concurrent operations for the same checkout session
+        await tx.lockSession(sessionTokenHash);
+
+        // 1. Lock products in deterministic ascending ID order (`FOR UPDATE`)
+        const lockedProducts = await tx.lockProductsForUpdate(sortedUniqueProductIds);
+        const productsById = new Map<string, CartProductRecord>();
+        for (const record of lockedProducts) {
+          if (record.product.isActive && record.product.deletedAt === null) {
+            productsById.set(record.product.id, record);
           }
         }
-        const firstIssue = parsed.error.issues[0];
-        const firstField = firstIssue?.path.join('.') || undefined;
-        return checkoutError(
-          'VALIDATION_ERROR',
-          'VALIDATION_ERROR',
-          firstIssue?.message ?? 'Les informations de commande sont invalides.',
-          {
-            ...(firstField ? { field: firstField } : {}),
-            fieldErrors,
-          },
+
+        // 2. Lock promotions in deterministic ascending ID order (`FOR UPDATE`)
+        const lockedPromotions = await tx.lockPromotionsForUpdate(
+          input.promoCode ?? null,
         );
-      }
 
-      const input = parsed.data;
-      const normalizedEmail = normalizeGuestEmail(input.customer.email);
-      const sessionTokenHash = sha256Hex(input.checkoutSessionToken);
+        // 3. Release any previous active reservation owned by the same checkout session
+        const releasedPrev = await tx.releaseSessionReservations(sessionTokenHash, now);
 
-      let hmacSecret: string;
-      try {
-        hmacSecret = deps.getHmacSecret
-          ? deps.getHmacSecret()
-          : resolveCheckoutHmacSecret();
-      } catch {
-        console.error('[checkout-orders] missing CHECKOUT_HMAC_SECRET in production');
-        return checkoutError(
-          'INTERNAL_ERROR',
-          'INTERNAL_ERROR',
-          'La configuration de sécurité du paiement est incomplète.',
+        // 4. Query active reservations from other sessions (`reserved_pool = products.sale_mode`)
+        const activeReservedMap = await tx.countActiveReservedByProductIds(
+          sortedUniqueProductIds,
+          now,
         );
-      }
-
-      const customerKeyHash = computeCustomerKeyHash({
-        userId: input.userId ?? null,
-        normalizedEmail,
-        hmacSecret,
-      });
-
-      const mergedItems = mergeRequestedItems(input.items);
-      const sortedUniqueProductIds = Array.from(
-        new Set(mergedItems.map((item) => item.productId)),
-      ).sort((a, b) => a.localeCompare(b));
-
-      try {
-        const result = await deps.repository.withTransaction(async (tx) => {
-          // 0. Serialize concurrent operations for the same checkout session
-          await tx.lockSession(sessionTokenHash);
-
-          // 1. Lock products in deterministic ascending ID order (`FOR UPDATE`)
-          const lockedProducts = await tx.lockProductsForUpdate(sortedUniqueProductIds);
-          const productsById = new Map<string, CartProductRecord>();
-          for (const record of lockedProducts) {
-            if (record.product.isActive && record.product.deletedAt === null) {
-              productsById.set(record.product.id, record);
-            }
-          }
-
-          // 2. Lock promotions in deterministic ascending ID order (`FOR UPDATE`)
-          const lockedPromotions = await tx.lockPromotionsForUpdate(
-            input.promoCode ?? null,
-          );
-
-          // 3. Release any previous active reservation owned by the same checkout session
-          await tx.releaseSessionReservations(sessionTokenHash, now);
-
-          // 4. Query active reservations from other sessions (`reserved_pool = products.sale_mode`)
-          const activeReservedMap = await tx.countActiveReservedByProductIds(
-            sortedUniqueProductIds,
-            now,
-          );
 
           // 5. Compute availability & verify requested quantities atomically
           const availabilityByProductId: Record<string, ProductAvailabilityResult> = {};
@@ -747,35 +791,260 @@ export function createCheckoutOrdersModule(
           }
 
           return {
-            checkoutIntentId: insertedIntent.id,
-            checkoutSessionTokenHash: sessionTokenHash,
-            recoveryToken,
-            orderType,
-            consolidatedShipWindow: cart.consolidatedShipWindow,
-            reservationTtlMinutes: ttlMinutes,
-            expiresAt: expiresAt.toISOString(),
-            quote,
-            reservedLines: cart.items.map((line) => ({
-              productId: line.productId,
-              quantity: line.quantity,
-              reservedPool: line.saleMode,
-              shipWindow: line.shipWindow,
-            })),
+            reservation: {
+              checkoutIntentId: insertedIntent.id,
+              checkoutSessionTokenHash: sessionTokenHash,
+              recoveryToken,
+              orderType,
+              consolidatedShipWindow: cart.consolidatedShipWindow,
+              reservationTtlMinutes: ttlMinutes,
+              expiresAt: expiresAt.toISOString(),
+              quote,
+              reservedLines: cart.items.map((line) => ({
+                productId: line.productId,
+                quantity: line.quantity,
+                reservedPool: line.saleMode,
+                shipWindow: line.shipWindow,
+              })),
+            },
+            supersededPaymentIntentIds: releasedPrev.releasedPaymentIntentIds ?? [],
           };
         });
 
-        return { ok: true, data: result };
-      } catch (error) {
-        if (error instanceof CheckoutRollbackError) {
-          return error.failure;
+      return { ok: true, data: txResult };
+    } catch (error) {
+      if (error instanceof CheckoutRollbackError) {
+        return error.failure;
+      }
+      console.error('[checkout-orders] reserveCheckoutIntent failed');
+      return checkoutError(
+        'INTERNAL_ERROR',
+        'INTERNAL_ERROR',
+        'Impossible de réserver vos articles pour le moment. Merci de réessayer.',
+      );
+    }
+  }
+
+  return {
+    async reserveCheckoutIntent(
+      rawInput: unknown,
+      now = new Date(),
+    ): Promise<CheckoutOrderResult<ReserveCheckoutIntentResult>> {
+      const parsed = reserveCheckoutIntentInputSchema.safeParse(rawInput);
+      if (!parsed.success) {
+        const fieldErrors: Record<string, string> = {};
+        for (const issue of parsed.error.issues) {
+          const key = issue.path.join('.') || 'form';
+          if (!fieldErrors[key]) {
+            fieldErrors[key] = issue.message;
+          }
         }
-        console.error('[checkout-orders] reserveCheckoutIntent failed');
+        const firstIssue = parsed.error.issues[0];
+        const firstField = firstIssue?.path.join('.') || undefined;
+        return checkoutError(
+          'VALIDATION_ERROR',
+          'VALIDATION_ERROR',
+          firstIssue?.message ?? 'Les informations de commande sont invalides.',
+          {
+            ...(firstField ? { field: firstField } : {}),
+            fieldErrors,
+          },
+        );
+      }
+
+      const reserved = await executeReservation(parsed.data, now);
+      if (!reserved.ok) {
+        return reserved;
+      }
+      return { ok: true, data: reserved.data.reservation };
+    },
+
+    async initiatePayment(
+      rawInput: unknown,
+      context: InitiatePaymentContext,
+    ): Promise<CheckoutOrderResult<InitiatePaymentResult>> {
+      const now = context.now ?? new Date();
+      const parsedRequest = initiatePaymentRequestSchema.safeParse(rawInput);
+      if (!parsedRequest.success) {
+        const fieldErrors: Record<string, string> = {};
+        for (const issue of parsedRequest.error.issues) {
+          const key = issue.path.join('.') || 'form';
+          if (!fieldErrors[key]) {
+            fieldErrors[key] = issue.message;
+          }
+        }
+        const firstIssue = parsedRequest.error.issues[0];
+        const firstField = firstIssue?.path.join('.') || undefined;
+        return checkoutError(
+          'VALIDATION_ERROR',
+          'VALIDATION_ERROR',
+          firstIssue?.message ?? 'Les informations de commande sont invalides.',
+          {
+            ...(firstField ? { field: firstField } : {}),
+            fieldErrors,
+          },
+        );
+      }
+
+      if (
+        !deps.rateLimitStore ||
+        !deps.paymentProvider ||
+        !deps.repository.attachPaymentIntent ||
+        !deps.repository.releaseCheckoutIntentById
+      ) {
+        console.error('[checkout-orders] payment dependencies not configured');
         return checkoutError(
           'INTERNAL_ERROR',
           'INTERNAL_ERROR',
-          'Impossible de réserver vos articles pour le moment. Merci de réessayer.',
+          'Le service de paiement n’est pas configuré.',
         );
       }
+
+      let rateLimit: Awaited<ReturnType<RateLimitStore['consume']>>;
+      try {
+        rateLimit = await deps.rateLimitStore.consume({
+          key: buildRateLimitKey('checkout-initiate', context.clientIpKey),
+          limit: CHECKOUT_INITIATE_RATE_LIMIT_MAX,
+          windowSeconds: CHECKOUT_INITIATE_RATE_LIMIT_WINDOW_SECONDS,
+          now,
+        });
+      } catch {
+        console.error('[checkout-orders] rateLimitStore.consume failed');
+        return checkoutError(
+          'INTERNAL_ERROR',
+          'INTERNAL_ERROR',
+          'Impossible de vérifier les tentatives de paiement pour le moment. Merci de réessayer.',
+        );
+      }
+
+      if (!rateLimit.allowed) {
+        return checkoutError(
+          'RATE_LIMITED',
+          'RATE_LIMITED',
+          'Vous avez effectué trop de tentatives de paiement. Merci de patienter quelques minutes avant de réessayer.',
+        );
+      }
+
+      const reserved = await executeReservation(
+        {
+          ...parsedRequest.data,
+          checkoutSessionToken: context.checkoutSessionToken,
+          userId: context.userId ?? null,
+        },
+        now,
+      );
+
+      if (!reserved.ok) {
+        return reserved;
+      }
+
+      const { reservation, supersededPaymentIntentIds } = reserved.data;
+
+      // Cancel any superseded PaymentIntents outside the DB transaction
+      for (const oldPaymentIntentId of supersededPaymentIntentIds) {
+        await deps.paymentProvider.cancelIntent(oldPaymentIntentId).catch(() => {
+          console.warn('[checkout-orders] failed to cancel superseded PaymentIntent');
+        });
+      }
+
+      if (reservation.quote.totalTtcCents < 50) {
+        await deps.repository
+          .releaseCheckoutIntentById({
+            checkoutIntentId: reservation.checkoutIntentId,
+            now: new Date(),
+          })
+          .catch(() => {
+            console.error('[checkout-orders] releaseCheckoutIntentById failed for <50 cents');
+          });
+        return checkoutError(
+          'VALIDATION_ERROR',
+          'VALIDATION_ERROR',
+          'Le montant minimum pour un paiement par carte bancaire est de 0,50 €.',
+        );
+      }
+
+      // Call Stripe outside the SQL transaction (AD-2 / AD-4 / AD-11)
+      let intentResult: Awaited<ReturnType<PaymentProvider['createIntent']>>;
+      try {
+        intentResult = await deps.paymentProvider.createIntent({
+          amountCents: reservation.quote.totalTtcCents,
+          currency: 'eur',
+          checkoutSessionTokenHash: reservation.checkoutSessionTokenHash,
+          idempotencyKey: reservation.checkoutIntentId,
+          metadata: {
+            checkout_intent_id: reservation.checkoutIntentId,
+            order_type: reservation.orderType,
+          },
+        });
+      } catch {
+        console.error('[checkout-orders] Stripe createIntent failed, releasing reservation');
+        try {
+          await deps.repository.releaseCheckoutIntentById({
+            checkoutIntentId: reservation.checkoutIntentId,
+            now: new Date(),
+          });
+        } catch {
+          console.error('[checkout-orders] compensation releaseCheckoutIntentById failed');
+        }
+        return checkoutError(
+          'INTERNAL_ERROR',
+          'PAYMENT_GATEWAY_ERROR',
+          'Le service de paiement par carte bancaire est momentanément indisponible. Vos articles n’ont pas été débités ; merci de réessayer.',
+        );
+      }
+
+      let attached = false;
+      let attachThrew = false;
+      try {
+        attached = await deps.repository.attachPaymentIntent({
+          checkoutIntentId: reservation.checkoutIntentId,
+          paymentIntentId: intentResult.paymentIntentId,
+          now: new Date(),
+        });
+      } catch {
+        attachThrew = true;
+        console.error('[checkout-orders] attachPaymentIntent failed, compensating');
+      }
+
+      if (attachThrew || !attached) {
+        await deps.paymentProvider
+          .cancelIntent(intentResult.paymentIntentId)
+          .catch(() => {});
+        await deps.repository
+          .releaseCheckoutIntentById({
+            checkoutIntentId: reservation.checkoutIntentId,
+            now: new Date(),
+          })
+          .catch(() => {});
+        if (attachThrew) {
+          return checkoutError(
+            'INTERNAL_ERROR',
+            'INTERNAL_ERROR',
+            'Impossible d’enregistrer votre tentative de paiement. Vos articles n’ont pas été débités ; merci de réessayer.',
+          );
+        }
+        return checkoutError(
+          'CONFLICT',
+          'INTERNAL_ERROR',
+          'Votre session de réservation a évolué pendant l’initialisation du paiement. Merci de réessayer.',
+        );
+      }
+
+      return {
+        ok: true,
+        data: {
+          checkoutIntentId: reservation.checkoutIntentId,
+          paymentIntentId: intentResult.paymentIntentId,
+          clientSecret: intentResult.clientSecret,
+          amountCents: reservation.quote.totalTtcCents,
+          currency: 'eur',
+          orderType: reservation.orderType,
+          consolidatedShipWindow: reservation.consolidatedShipWindow,
+          reservationTtlMinutes: reservation.reservationTtlMinutes,
+          expiresAt: reservation.expiresAt,
+          quote: reservation.quote,
+        },
+      };
     },
 
     async releaseCheckoutDraft(
@@ -797,13 +1066,83 @@ export function createCheckoutOrdersModule(
           sessionTokenHash,
           now,
         );
-        return { ok: true, data: result };
+
+        if (deps.paymentProvider && result.releasedPaymentIntentIds) {
+          for (const paymentIntentId of result.releasedPaymentIntentIds) {
+            await deps.paymentProvider.cancelIntent(paymentIntentId).catch(() => {
+              console.warn('[checkout-orders] cancelIntent failed during releaseCheckoutDraft');
+            });
+          }
+        }
+
+        return {
+          ok: true,
+          data: {
+            releasedIntentsCount: result.releasedIntentsCount,
+            releasedReservationsCount: result.releasedReservationsCount,
+            releasedRedemptionsCount: result.releasedRedemptionsCount,
+          },
+        };
       } catch {
         console.error('[checkout-orders] releaseCheckoutDraft failed');
         return checkoutError(
           'INTERNAL_ERROR',
           'INTERNAL_ERROR',
           'Impossible de libérer la réservation en cours.',
+        );
+      }
+    },
+
+    async getPaymentStatus(
+      rawInput: {
+        checkoutSessionToken: string;
+        checkoutIntentId?: string | null;
+      },
+    ): Promise<CheckoutOrderResult<CheckoutPaymentStatusResult>> {
+      if (!deps.repository.findLatestCheckoutIntentBySession) {
+        return checkoutError(
+          'INTERNAL_ERROR',
+          'INTERNAL_ERROR',
+          'Le suivi de paiement n’est pas configuré.',
+        );
+      }
+
+      const sessionTokenHash = sha256Hex(rawInput.checkoutSessionToken);
+      try {
+        const record = await deps.repository.findLatestCheckoutIntentBySession({
+          sessionTokenHash,
+          checkoutIntentId: rawInput.checkoutIntentId ?? null,
+        });
+
+        if (!record) {
+          return checkoutError(
+            'NOT_FOUND',
+            'NOT_FOUND',
+            'Aucune tentative de paiement trouvée pour cette session.',
+          );
+        }
+
+        return {
+          ok: true,
+          data: {
+            checkoutIntentId: record.id,
+            status: record.status,
+            isConfirmed: isConfirmedStatus(record.status),
+            isTerminalFailure: isTerminalFailureStatus(record.status),
+            totalTtcCents: record.totalTtcCents,
+            currency: record.currency,
+            orderType: record.orderType,
+            consolidatedShipWindow: record.consolidatedShipWindow,
+            expiresAt: record.expiresAt.toISOString(),
+            confirmedAt: record.confirmedAt ? record.confirmedAt.toISOString() : null,
+          },
+        };
+      } catch {
+        console.error('[checkout-orders] getPaymentStatus failed');
+        return checkoutError(
+          'INTERNAL_ERROR',
+          'INTERNAL_ERROR',
+          'Impossible de vérifier le statut du paiement pour le moment.',
         );
       }
     },
