@@ -38,3 +38,35 @@ export const shippingCarrierMethodEnum = pgEnum('shipping_carrier_method', [
   'RELAY_POINT',
 ]);
 export type ShippingCarrierMethod = (typeof shippingCarrierMethodEnum.enumValues)[number];
+
+export const orderTypeEnum = pgEnum('order_type', ['CLASSIC', 'PREORDER', 'MIXED']);
+export type OrderType = (typeof orderTypeEnum.enumValues)[number];
+
+export const checkoutIntentStatusEnum = pgEnum('checkout_intent_status', [
+  'INITIATED',
+  'PAYMENT_CREATED',
+  'CONFIRMED',
+  'EXPIRED',
+  'EXPIRED_RECOVERY_CONFIRMED',
+  'EXPIRED_REFUNDED',
+  'OVERSOLD_REFUNDED',
+  'RELEASED',
+]);
+export type CheckoutIntentStatus = (typeof checkoutIntentStatusEnum.enumValues)[number];
+
+export const stockReservationStatusEnum = pgEnum('stock_reservation_status', [
+  'RESERVED',
+  'CONFIRMED',
+  'RELEASED',
+  'EXPIRED',
+]);
+export type StockReservationStatus = (typeof stockReservationStatusEnum.enumValues)[number];
+
+export const promotionRedemptionStatusEnum = pgEnum('promotion_redemption_status', [
+  'RESERVED',
+  'CONFIRMED',
+  'RELEASED',
+  'EXPIRED',
+]);
+export type PromotionRedemptionStatus =
+  (typeof promotionRedemptionStatusEnum.enumValues)[number];

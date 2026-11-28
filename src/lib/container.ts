@@ -1,6 +1,7 @@
 import { cache } from 'react';
 import {
   createPgCatalogRepository,
+  createPgCheckoutRepository,
   createPgEditorialRepository,
   createPgInventoryRepository,
   createPgPricingRepository,
@@ -10,6 +11,10 @@ import {
 import { createReactPdfRenderer } from '@/infra/pdf/react-pdf-renderer';
 import { createResendEmailSender } from '@/infra/resend';
 import { createCatalogModule, type CatalogModule } from '@/modules/catalog';
+import {
+  createCheckoutOrdersModule,
+  type CheckoutOrdersModule,
+} from '@/modules/checkout-orders';
 import {
   createEditorialModule,
   type EditorialModule,
@@ -36,6 +41,7 @@ export interface AppContainer {
   inventory: InventoryModule;
   catalog: CatalogModule;
   pricingShipping: PricingShippingModule;
+  checkoutOrders: CheckoutOrdersModule;
   emailSender: EmailSender;
   pdfRenderer: PdfRenderer;
 }
@@ -129,6 +135,11 @@ export function getContainer(): AppContainer {
     getStoreSettings: () => settings.getStoreSettings(),
   });
 
+  const checkoutOrders = createCheckoutOrdersModule({
+    repository: createPgCheckoutRepository(),
+    getStoreSettings: () => settings.getStoreSettings(),
+  });
+
   const pdfRenderer = createReactPdfRenderer();
 
   cachedContainer = {
@@ -137,6 +148,7 @@ export function getContainer(): AppContainer {
     inventory,
     catalog,
     pricingShipping,
+    checkoutOrders,
     emailSender,
     pdfRenderer,
   };

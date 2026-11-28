@@ -1,0 +1,811 @@
+import type {
+  CheckoutCustomerSnapshot,
+  CheckoutIntentItemSnapshot,
+  CheckoutPricingSnapshot,
+  CheckoutShippingSnapshot,
+  OrderType,
+  StoreSettingsRow,
+} from '@/db/schema';
+import type { ActionErrorCode } from '@/lib/action-result';
+import {
+  computeProductAvailability,
+  type ProductAvailabilityResult,
+} from '@/modules/inventory';
+import {
+  calculateCartPricing,
+  calculateCheckoutShipping,
+  promotionRowSchema,
+  shippingRateRowSchema,
+  shippingZoneRowSchema,
+  type CartItemInput,
+  type CartProductRecord,
+  type PromotionWithTargetsRecord,
+  type ShippingZoneWithRatesRecord,
+} from '@/modules/pricing-shipping';
+import type { StoreSettings } from '@/modules/settings';
+import {
+  computeCustomerKeyHash,
+  generateRecoveryToken,
+  resolveCheckoutHmacSecret,
+  sha256Hex,
+} from './crypto';
+import type {
+  CheckoutRepository,
+  CheckoutReservationTransactionContext,
+  InsertCheckoutIntentRecord,
+  InsertPromotionRedemptionRecord,
+  InsertStockReservationRecord,
+  PromotionUsageCounts,
+} from './repository';
+import {
+  checkoutCustomerInputSchema,
+  checkoutShippingSelectionInputSchema,
+  normalizeGuestEmail,
+  releaseCheckoutDraftInputSchema,
+  reserveCheckoutIntentInputSchema,
+  type CheckoutCustomerInput,
+  type CheckoutErrorDetails,
+  type CheckoutErrorReason,
+  type CheckoutOrderResult,
+  type CheckoutShippingSelectionInput,
+  type ReleaseCheckoutDraftInput,
+  type ReleaseCheckoutDraftResult,
+  type ReserveCheckoutIntentInput,
+  type ReserveCheckoutIntentResult,
+} from './schema';
+
+export {
+  checkoutCustomerInputSchema,
+  checkoutShippingSelectionInputSchema,
+  computeCustomerKeyHash,
+  normalizeGuestEmail,
+  releaseCheckoutDraftInputSchema,
+  reserveCheckoutIntentInputSchema,
+  resolveCheckoutHmacSecret,
+  sha256Hex,
+};
+
+export type {
+  CheckoutCustomerInput,
+  CheckoutErrorDetails,
+  CheckoutErrorReason,
+  CheckoutOrderResult,
+  CheckoutRepository,
+  CheckoutReservationTransactionContext,
+  CheckoutShippingSelectionInput,
+  InsertCheckoutIntentRecord,
+  InsertPromotionRedemptionRecord,
+  InsertStockReservationRecord,
+  PromotionUsageCounts,
+  ReleaseCheckoutDraftInput,
+  ReleaseCheckoutDraftResult,
+  ReserveCheckoutIntentInput,
+  ReserveCheckoutIntentResult,
+};
+
+export interface CheckoutOrdersModule {
+  reserveCheckoutIntent(
+    rawInput: unknown,
+    now?: Date,
+  ): Promise<CheckoutOrderResult<ReserveCheckoutIntentResult>>;
+  releaseCheckoutDraft(
+    rawInput: unknown,
+    now?: Date,
+  ): Promise<CheckoutOrderResult<ReleaseCheckoutDraftResult>>;
+}
+
+export interface CheckoutOrdersModuleDeps {
+  repository: CheckoutRepository;
+  getStoreSettings: () => Promise<StoreSettings>;
+  getHmacSecret?: () => string;
+}
+
+class CheckoutRollbackError extends Error {
+  readonly failure: CheckoutOrderResult<never>;
+
+  constructor(failure: CheckoutOrderResult<never>) {
+    super(failure.ok ? 'unexpected' : failure.message);
+    this.failure = failure;
+  }
+}
+
+function checkoutError(
+  code: ActionErrorCode,
+  reason: CheckoutErrorReason,
+  message: string,
+  options?: {
+    field?: string;
+    fieldErrors?: Record<string, string>;
+    details?: CheckoutErrorDetails;
+  },
+): CheckoutOrderResult<never> {
+  return {
+    ok: false,
+    code,
+    reason,
+    message,
+    ...(options?.field ? { field: options.field } : {}),
+    ...(options?.fieldErrors ? { fieldErrors: options.fieldErrors } : {}),
+    ...(options?.details ? { details: options.details } : {}),
+  };
+}
+
+function mapStoreSettingsRow(row: StoreSettingsRow): StoreSettings {
+  const vatEnabled = row.vatEnabled && row.vatRateBps > 0;
+  return {
+    id: 1,
+    storeName: row.storeName,
+    brandSubtitle: row.brandSubtitle,
+    contactEmail: row.contactEmail,
+    adminAlertEmail: row.adminAlertEmail,
+    siret: row.siret,
+    instagramUrl: row.instagramUrl,
+    pickupSummary: row.pickupSummary,
+    pickupAddress: row.pickupAddress,
+    pickupInstructions: row.pickupInstructions,
+    reservationTtlMinutes: Math.max(1, row.reservationTtlMinutes),
+    vatEnabled,
+    vatRateBps: vatEnabled ? row.vatRateBps : 0,
+    vatMention: row.vatMention,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function mergeRequestedItems(items: readonly CartItemInput[]): CartItemInput[] {
+  const merged = new Map<string, number>();
+  for (const item of items) {
+    merged.set(item.productId, (merged.get(item.productId) ?? 0) + item.quantity);
+  }
+  return Array.from(merged.entries()).map(([productId, quantity]) => ({
+    productId,
+    quantity,
+  }));
+}
+
+function validatePromotions(
+  records: readonly PromotionWithTargetsRecord[],
+): PromotionWithTargetsRecord[] {
+  const valid: PromotionWithTargetsRecord[] = [];
+  for (const record of records) {
+    const parsed = promotionRowSchema.safeParse(record.promotion);
+    if (!parsed.success) {
+      continue;
+    }
+    valid.push({
+      promotion: parsed.data,
+      targetProductIds: record.targetProductIds,
+      targetCategoryIds: record.targetCategoryIds,
+    });
+  }
+  return valid;
+}
+
+function validateShippingZones(
+  records: readonly ShippingZoneWithRatesRecord[],
+): ShippingZoneWithRatesRecord[] {
+  const valid: ShippingZoneWithRatesRecord[] = [];
+  for (const record of records) {
+    const parsedZone = shippingZoneRowSchema.safeParse(record.zone);
+    if (!parsedZone.success) {
+      continue;
+    }
+    const validRates = record.rates.flatMap((rate) => {
+      const parsedRate = shippingRateRowSchema.safeParse(rate);
+      return parsedRate.success ? [parsedRate.data] : [];
+    });
+    valid.push({
+      zone: parsedZone.data,
+      rates: validRates,
+    });
+  }
+  return valid;
+}
+
+/**
+ * Atomic checkout reservation domain module adhering to AD-1, AD-2, AD-3.
+ * Executes stock, preorder quota, promotion redemption, shipping, and price checks
+ * inside a short PostgreSQL transaction using sorted `FOR UPDATE` row locks.
+ */
+export function createCheckoutOrdersModule(
+  deps: CheckoutOrdersModuleDeps,
+): CheckoutOrdersModule {
+  return {
+    async reserveCheckoutIntent(
+      rawInput: unknown,
+      now = new Date(),
+    ): Promise<CheckoutOrderResult<ReserveCheckoutIntentResult>> {
+      const parsed = reserveCheckoutIntentInputSchema.safeParse(rawInput);
+      if (!parsed.success) {
+        const fieldErrors: Record<string, string> = {};
+        for (const issue of parsed.error.issues) {
+          const key = issue.path.join('.') || 'form';
+          if (!fieldErrors[key]) {
+            fieldErrors[key] = issue.message;
+          }
+        }
+        const firstIssue = parsed.error.issues[0];
+        const firstField = firstIssue?.path.join('.') || undefined;
+        return checkoutError(
+          'VALIDATION_ERROR',
+          'VALIDATION_ERROR',
+          firstIssue?.message ?? 'Les informations de commande sont invalides.',
+          {
+            ...(firstField ? { field: firstField } : {}),
+            fieldErrors,
+          },
+        );
+      }
+
+      const input = parsed.data;
+      const normalizedEmail = normalizeGuestEmail(input.customer.email);
+      const sessionTokenHash = sha256Hex(input.checkoutSessionToken);
+
+      let hmacSecret: string;
+      try {
+        hmacSecret = deps.getHmacSecret
+          ? deps.getHmacSecret()
+          : resolveCheckoutHmacSecret();
+      } catch {
+        console.error('[checkout-orders] missing CHECKOUT_HMAC_SECRET in production');
+        return checkoutError(
+          'INTERNAL_ERROR',
+          'INTERNAL_ERROR',
+          'La configuration de sécurité du paiement est incomplète.',
+        );
+      }
+
+      const customerKeyHash = computeCustomerKeyHash({
+        userId: input.userId ?? null,
+        normalizedEmail,
+        hmacSecret,
+      });
+
+      const mergedItems = mergeRequestedItems(input.items);
+      const sortedUniqueProductIds = Array.from(
+        new Set(mergedItems.map((item) => item.productId)),
+      ).sort((a, b) => a.localeCompare(b));
+
+      try {
+        const result = await deps.repository.withTransaction(async (tx) => {
+          // 0. Serialize concurrent operations for the same checkout session
+          await tx.lockSession(sessionTokenHash);
+
+          // 1. Lock products in deterministic ascending ID order (`FOR UPDATE`)
+          const lockedProducts = await tx.lockProductsForUpdate(sortedUniqueProductIds);
+          const productsById = new Map<string, CartProductRecord>();
+          for (const record of lockedProducts) {
+            if (record.product.isActive && record.product.deletedAt === null) {
+              productsById.set(record.product.id, record);
+            }
+          }
+
+          // 2. Lock promotions in deterministic ascending ID order (`FOR UPDATE`)
+          const lockedPromotions = await tx.lockPromotionsForUpdate(
+            input.promoCode ?? null,
+          );
+
+          // 3. Release any previous active reservation owned by the same checkout session
+          await tx.releaseSessionReservations(sessionTokenHash, now);
+
+          // 4. Query active reservations from other sessions (`reserved_pool = products.sale_mode`)
+          const activeReservedMap = await tx.countActiveReservedByProductIds(
+            sortedUniqueProductIds,
+            now,
+          );
+
+          // 5. Compute availability & verify requested quantities atomically
+          const availabilityByProductId: Record<string, ProductAvailabilityResult> = {};
+          for (const item of mergedItems) {
+            const record = productsById.get(item.productId);
+            if (!record) {
+              throw new CheckoutRollbackError(
+                checkoutError(
+                  'CONFLICT',
+                  'OUT_OF_STOCK',
+                  'Un article de votre panier n’est plus disponible à la vente.',
+                  { details: { productId: item.productId, availableForSale: 0 } },
+                ),
+              );
+            }
+
+            const activeReservedQuantity = Math.max(
+              0,
+              Math.trunc(activeReservedMap[item.productId] ?? 0),
+            );
+            const availability = computeProductAvailability({
+              saleMode: record.product.saleMode,
+              stockQuantity: record.product.stockQuantity,
+              preorderQuota: record.product.preorderQuota,
+              preorderSoldCount: record.product.preorderSoldCount,
+              preorderShipWindow: record.product.preorderShipWindow,
+              activeReservedQuantity,
+            });
+            availabilityByProductId[item.productId] = availability;
+
+            if (availability.availableForSale < item.quantity) {
+              if (
+                availability.availableForSale === 0 &&
+                availability.grossCapacity > 0 &&
+                availability.activeReserved > 0
+              ) {
+                throw new CheckoutRollbackError(
+                  checkoutError(
+                    'CONFLICT',
+                    'TEMPORARILY_UNAVAILABLE',
+                    `« ${record.product.title} » est temporairement indisponible en raison de réservations en cours.`,
+                    {
+                      details: {
+                        productId: record.product.id,
+                        availableForSale: availability.availableForSale,
+                      },
+                    },
+                  ),
+                );
+              }
+              throw new CheckoutRollbackError(
+                checkoutError(
+                  'CONFLICT',
+                  'OUT_OF_STOCK',
+                  availability.availableForSale === 0
+                    ? `« ${record.product.title} » est épuisé.`
+                    : `Il ne reste que ${availability.availableForSale} exemplaire(s) disponible(s) pour « ${record.product.title} ».`,
+                  {
+                    details: {
+                      productId: record.product.id,
+                      availableForSale: availability.availableForSale,
+                    },
+                  },
+                ),
+              );
+            }
+          }
+
+          // 6. Load settings & active shipping zones
+          const [settingsRow, rawZones] = await Promise.all([
+            tx.findStoreSettings(),
+            tx.findActiveShippingZonesWithRates(),
+          ]);
+          const storeSettings = settingsRow
+            ? mapStoreSettingsRow(settingsRow)
+            : await deps.getStoreSettings();
+
+          // 7. Fetch promotion usage counts BEFORE pricing so exhausted automatic campaigns are skipped
+          const validPromotions = validatePromotions(lockedPromotions);
+          const usageMap =
+            validPromotions.length > 0
+              ? await tx.getPromotionUsageCounts(
+                  validPromotions.map((entry) => entry.promotion.id),
+                  customerKeyHash,
+                  now,
+                )
+              : {};
+
+          const automaticCampaigns = validPromotions.filter((entry) => {
+            const promo = entry.promotion;
+            if (promo.code !== null || !promo.isActive) {
+              return false;
+            }
+            const usage = usageMap[promo.id] ?? {
+              activeReservedCount: 0,
+              confirmedCount: 0,
+              customerUsedCount: 0,
+            };
+            const effectiveGlobalUsed =
+              Math.max(promo.usedCount, usage.confirmedCount) +
+              usage.activeReservedCount;
+            if (promo.maxUses !== null && effectiveGlobalUsed >= promo.maxUses) {
+              return false;
+            }
+            if (
+              promo.maxUsesPerCustomer !== null &&
+              usage.customerUsedCount >= promo.maxUsesPerCustomer
+            ) {
+              return false;
+            }
+            return true;
+          });
+
+          const promoCandidate = input.promoCode
+            ? (validPromotions.find(
+                (entry) => entry.promotion.code === input.promoCode,
+              ) ?? null)
+            : null;
+
+          const cart = calculateCartPricing({
+            requestedItems: mergedItems,
+            productsById,
+            availabilityByProductId,
+            automaticCampaigns,
+            promoCandidate,
+            requestedPromoCode: input.promoCode ?? null,
+            storeSettings,
+            now,
+          });
+
+          if (input.promoCode && cart.promoRejection) {
+            const isLimit = cart.promoRejection.reason === 'CODE_EXHAUSTED';
+            throw new CheckoutRollbackError(
+              checkoutError(
+                'CONFLICT',
+                isLimit ? 'PROMO_LIMIT_REACHED' : 'PROMO_NOT_APPLICABLE',
+                cart.promoRejection.message,
+                { field: 'promoCode' },
+              ),
+            );
+          }
+
+          // 8. Enforce global `max_uses` and `max_uses_per_customer` on explicitly requested promo code
+          if (cart.appliedPromo) {
+            const promoById = new Map(
+              validPromotions.map((entry) => [entry.promotion.id, entry.promotion]),
+            );
+            const promo = promoById.get(cart.appliedPromo.id);
+            if (promo) {
+              const usage = usageMap[promo.id] ?? {
+                activeReservedCount: 0,
+                confirmedCount: 0,
+                customerUsedCount: 0,
+              };
+              const effectiveGlobalUsed =
+                Math.max(promo.usedCount, usage.confirmedCount) +
+                usage.activeReservedCount;
+
+              if (promo.maxUses !== null && effectiveGlobalUsed >= promo.maxUses) {
+                throw new CheckoutRollbackError(
+                  checkoutError(
+                    'CONFLICT',
+                    'PROMO_LIMIT_REACHED',
+                    'Ce code promotionnel a atteint sa limite d’utilisation.',
+                    {
+                      field: 'promoCode',
+                      details: { promotionId: promo.id },
+                    },
+                  ),
+                );
+              }
+
+              if (
+                promo.maxUsesPerCustomer !== null &&
+                usage.customerUsedCount >= promo.maxUsesPerCustomer
+              ) {
+                throw new CheckoutRollbackError(
+                  checkoutError(
+                    'CONFLICT',
+                    'PROMO_LIMIT_REACHED',
+                    'Vous avez déjà atteint la limite d’utilisation autorisée pour cette offre.',
+                    {
+                      field: 'promoCode',
+                      details: { promotionId: promo.id },
+                    },
+                  ),
+                );
+              }
+            }
+          }
+
+          const appliedPromotions = [
+            ...cart.appliedAutoCampaigns.map((c) => ({
+              id: c.id,
+              discountCents: c.discountCents,
+            })),
+            ...(cart.appliedPromo
+              ? [
+                  {
+                    id: cart.appliedPromo.id,
+                    discountCents: cart.appliedPromo.discountCents,
+                  },
+                ]
+              : []),
+          ];
+
+          // 9. Authoritatively compute shipping and enforce explicit selection & `PRICE_CHANGED`
+          const validZones = validateShippingZones(rawZones);
+          const quote = calculateCheckoutShipping({
+            cart,
+            countryCode: input.customer.countryCode,
+            postalCode: input.customer.postalCode,
+            zonesWithRates: validZones,
+            storeSettings,
+            selectedZoneCode: input.shipping.selectedZoneCode ?? null,
+            selectedRateId: input.shipping.selectedRateId ?? null,
+            selectedCarrierMethod: input.shipping.selectedCarrierMethod ?? null,
+            now,
+          });
+
+          if (!quote.selectedOption) {
+            throw new CheckoutRollbackError(
+              checkoutError(
+                'CONFLICT',
+                'SHIPPING_UNAVAILABLE',
+                quote.unavailableNotices[0] ??
+                  'Aucun mode de livraison disponible pour votre panier et cette destination.',
+              ),
+            );
+          }
+
+          if (
+            (input.shipping.selectedRateId &&
+              quote.selectedOption.rateId !== input.shipping.selectedRateId) ||
+            (input.shipping.selectedZoneCode &&
+              quote.selectedOption.zoneCode !== input.shipping.selectedZoneCode) ||
+            (input.shipping.selectedCarrierMethod &&
+              quote.selectedOption.carrierMethod !==
+                input.shipping.selectedCarrierMethod)
+          ) {
+            throw new CheckoutRollbackError(
+              checkoutError(
+                'CONFLICT',
+                'SHIPPING_UNAVAILABLE',
+                'L’option de livraison sélectionnée n’est plus disponible pour votre panier.',
+              ),
+            );
+          }
+
+          if (
+            quote.selectedOption.requiresRelayPoint &&
+            (!input.shipping.relayPointName ||
+              input.shipping.relayPointName.trim().length < 3)
+          ) {
+            throw new CheckoutRollbackError(
+              checkoutError(
+                'VALIDATION_ERROR',
+                'VALIDATION_ERROR',
+                'Veuillez indiquer le Point Relais souhaité (au moins 3 caractères).',
+                { field: 'shipping.relayPointName' },
+              ),
+            );
+          }
+
+          if (quote.totalTtcCents !== input.expectedTotalTtcCents) {
+            throw new CheckoutRollbackError(
+              checkoutError(
+                'CONFLICT',
+                'PRICE_CHANGED',
+                'Le montant de votre commande a évolué depuis votre dernier calcul. Veuillez vérifier le récapitulatif mis à jour.',
+                {
+                  details: {
+                    expectedTotalTtcCents: input.expectedTotalTtcCents,
+                    serverTotalTtcCents: quote.totalTtcCents,
+                  },
+                },
+              ),
+            );
+          }
+
+          // 10. Persist `checkout_intents`, `stock_reservations`, and `promotion_redemptions`
+          const ttlMinutes = Math.max(1, storeSettings.reservationTtlMinutes || 10);
+          const expiresAt = new Date(now.getTime() + ttlMinutes * 60_000);
+          const { rawToken: recoveryToken, tokenHash: recoveryTokenHash } =
+            generateRecoveryToken();
+
+          const itemsSnapshotJson: CheckoutIntentItemSnapshot[] = cart.items.map(
+            (line) => ({
+              productId: line.productId,
+              slug: line.slug,
+              sku: line.sku,
+              title: line.title,
+              unitPriceCents: line.unitPriceCents,
+              quantity: line.quantity,
+              reservedPool: line.saleMode,
+              shipWindow: line.shipWindow,
+              weightGrams: line.weightGrams,
+              shippingFormat: line.shippingFormat,
+              lineSubtotalCents: line.lineSubtotalCents,
+              lineAutoDiscountCents: line.lineAutoDiscountCents,
+              linePromoDiscountCents: line.linePromoDiscountCents,
+              lineTotalCents: line.lineTotalCents,
+            }),
+          );
+
+          const customerSnapshotJson: CheckoutCustomerSnapshot = {
+            email: normalizedEmail,
+            firstName: input.customer.firstName,
+            lastName: input.customer.lastName,
+            phone: input.customer.phone ?? null,
+            addressLine1: input.customer.addressLine1,
+            addressLine2: input.customer.addressLine2 ?? null,
+            postalCode: input.customer.postalCode,
+            city: input.customer.city,
+            countryCode: input.customer.countryCode,
+            billingSameAsShipping: input.customer.billingSameAsShipping,
+            billingFullName: input.customer.billingSameAsShipping
+              ? null
+              : (input.customer.billingFullName ?? null),
+            billingAddressLine1: input.customer.billingSameAsShipping
+              ? null
+              : (input.customer.billingAddressLine1 ?? null),
+            billingPostalCode: input.customer.billingSameAsShipping
+              ? null
+              : (input.customer.billingPostalCode ?? null),
+            billingCity: input.customer.billingSameAsShipping
+              ? null
+              : (input.customer.billingCity ?? null),
+            billingCountryCode: input.customer.billingSameAsShipping
+              ? null
+              : (input.customer.billingCountryCode ?? input.customer.countryCode),
+          };
+
+          const selectedOpt = quote.selectedOption;
+          const shippingSnapshotJson: CheckoutShippingSnapshot = {
+            zoneId: selectedOpt.zoneId,
+            zoneCode: selectedOpt.zoneCode,
+            zoneName: selectedOpt.zoneName,
+            rateId: selectedOpt.rateId,
+            carrierMethod: selectedOpt.carrierMethod,
+            label: selectedOpt.label,
+            estimatedDaysLabel: selectedOpt.estimatedDaysLabel,
+            formatApplied: selectedOpt.formatApplied,
+            totalWeightGrams: quote.totalWeightGrams,
+            baseShippingCents: selectedOpt.baseShippingCents,
+            effectiveCarrierCents: selectedOpt.effectiveCarrierCents,
+            isFreeShipping: selectedOpt.isFreeShipping,
+            customsMode: selectedOpt.customsMode,
+            customsSurchargeCents: selectedOpt.customsSurchargeCents,
+            customsNotice: selectedOpt.customsNotice,
+            shippingTotalCents: selectedOpt.shippingTotalCents,
+            hideCarrierAddress: selectedOpt.hideCarrierAddress,
+            pickupDistrict: selectedOpt.pickupDistrict,
+            pickupInstructions: selectedOpt.pickupInstructions,
+            relayPointName: selectedOpt.requiresRelayPoint
+              ? (input.shipping.relayPointName ?? null)
+              : null,
+          };
+
+          const pricingSnapshotJson: CheckoutPricingSnapshot = {
+            subtotalCents: quote.subtotalCents,
+            autoDiscountCents: cart.autoDiscountCents,
+            promoDiscountCents: cart.promoDiscountCents,
+            totalDiscountCents: quote.totalDiscountCents,
+            shippingCents: quote.shippingCents,
+            customsSurchargeCents: quote.customsSurchargeCents,
+            shippingTotalCents: quote.shippingTotalCents,
+            totalTtcCents: quote.totalTtcCents,
+            totalHtCents: quote.totalHtCents,
+            vatCents: quote.vatCents,
+            vatEnabled: quote.vatEnabled,
+            vatRateBps: quote.vatRateBps,
+            vatMention: quote.vatMention,
+            currency: 'eur',
+            appliedAutoCampaigns: cart.appliedAutoCampaigns.map((c) => ({
+              id: c.id,
+              name: c.name,
+              discountCents: c.discountCents,
+            })),
+            appliedPromo:
+              cart.appliedPromo && cart.appliedPromo.code
+                ? {
+                    id: cart.appliedPromo.id,
+                    name: cart.appliedPromo.name,
+                    code: cart.appliedPromo.code,
+                    discountCents: cart.appliedPromo.discountCents,
+                  }
+                : null,
+          };
+
+          const orderType: OrderType = cart.orderType;
+          const insertedIntent = await tx.insertCheckoutIntent({
+            checkoutSessionTokenHash: sessionTokenHash,
+            recoveryTokenHash,
+            userId: input.userId ?? null,
+            guestEmail: normalizedEmail,
+            customerKeyHash,
+            orderType,
+            consolidatedShipWindow: cart.consolidatedShipWindow,
+            cgvAcceptedAt: now,
+            shippingZoneCode: selectedOpt.zoneCode,
+            shippingCarrierMethod: selectedOpt.carrierMethod,
+            shippingRateId: selectedOpt.rateId,
+            promoCode: cart.appliedPromo?.code ?? null,
+            promotionId: cart.appliedPromo?.id ?? null,
+            subtotalCents: quote.subtotalCents,
+            autoDiscountCents: cart.autoDiscountCents,
+            promoDiscountCents: cart.promoDiscountCents,
+            totalDiscountCents: quote.totalDiscountCents,
+            shippingCents: quote.shippingCents,
+            customsSurchargeCents: quote.customsSurchargeCents,
+            shippingTotalCents: quote.shippingTotalCents,
+            totalTtcCents: quote.totalTtcCents,
+            totalHtCents: quote.totalHtCents,
+            vatCents: quote.vatCents,
+            vatEnabled: quote.vatEnabled,
+            vatRateBps: quote.vatRateBps,
+            vatMention: quote.vatMention,
+            currency: 'eur',
+            itemsSnapshotJson,
+            customerSnapshotJson,
+            shippingSnapshotJson,
+            pricingSnapshotJson,
+            expiresAt,
+            now,
+          });
+
+          const reservationRecords: InsertStockReservationRecord[] = cart.items.map(
+            (line) => ({
+              checkoutIntentId: insertedIntent.id,
+              productId: line.productId,
+              checkoutSessionTokenHash: sessionTokenHash,
+              reservedPool: line.saleMode,
+              quantity: line.quantity,
+              expiresAt,
+              now,
+            }),
+          );
+          await tx.insertStockReservations(reservationRecords);
+
+          if (appliedPromotions.length > 0) {
+            const redemptionRecords: InsertPromotionRedemptionRecord[] =
+              appliedPromotions.map((applied) => ({
+                promotionId: applied.id,
+                checkoutIntentId: insertedIntent.id,
+                checkoutSessionTokenHash: sessionTokenHash,
+                customerKeyHash,
+                discountCents: applied.discountCents,
+                expiresAt,
+                now,
+              }));
+            await tx.insertPromotionRedemptions(redemptionRecords);
+          }
+
+          return {
+            checkoutIntentId: insertedIntent.id,
+            checkoutSessionTokenHash: sessionTokenHash,
+            recoveryToken,
+            orderType,
+            consolidatedShipWindow: cart.consolidatedShipWindow,
+            reservationTtlMinutes: ttlMinutes,
+            expiresAt: expiresAt.toISOString(),
+            quote,
+            reservedLines: cart.items.map((line) => ({
+              productId: line.productId,
+              quantity: line.quantity,
+              reservedPool: line.saleMode,
+              shipWindow: line.shipWindow,
+            })),
+          };
+        });
+
+        return { ok: true, data: result };
+      } catch (error) {
+        if (error instanceof CheckoutRollbackError) {
+          return error.failure;
+        }
+        console.error('[checkout-orders] reserveCheckoutIntent failed');
+        return checkoutError(
+          'INTERNAL_ERROR',
+          'INTERNAL_ERROR',
+          'Impossible de réserver vos articles pour le moment. Merci de réessayer.',
+        );
+      }
+    },
+
+    async releaseCheckoutDraft(
+      rawInput: unknown,
+      now = new Date(),
+    ): Promise<CheckoutOrderResult<ReleaseCheckoutDraftResult>> {
+      const parsed = releaseCheckoutDraftInputSchema.safeParse(rawInput);
+      if (!parsed.success) {
+        return checkoutError(
+          'VALIDATION_ERROR',
+          'VALIDATION_ERROR',
+          parsed.error.issues[0]?.message ?? 'Jeton de session invalide.',
+        );
+      }
+
+      const sessionTokenHash = sha256Hex(parsed.data.checkoutSessionToken);
+      try {
+        const result = await deps.repository.releaseDraftBySessionTokenHash(
+          sessionTokenHash,
+          now,
+        );
+        return { ok: true, data: result };
+      } catch {
+        console.error('[checkout-orders] releaseCheckoutDraft failed');
+        return checkoutError(
+          'INTERNAL_ERROR',
+          'INTERNAL_ERROR',
+          'Impossible de libérer la réservation en cours.',
+        );
+      }
+    },
+  };
+}

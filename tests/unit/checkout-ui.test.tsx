@@ -108,7 +108,9 @@ const SAMPLE_CART: CartEvaluationResult = {
   promoRejection: null,
   hasPreorderItems: true,
   isMixedPreorderCart: false,
+  orderType: 'PREORDER',
   preorderShipWindows: ['Expédition estimée mi-décembre 2026'],
+  consolidatedShipWindow: 'Expédition estimée mi-décembre 2026',
   notices: [],
   evaluatedAt: '2026-11-28T10:00:00.000Z',
 };
@@ -929,5 +931,101 @@ describe('Story 2.1 — Checkout UI (TunnelCheckout, SelecteurLivraison, Checkou
     expect(root.querySelector('[data-customs-notice="true"]')?.textContent).toContain(
       '4,50',
     );
+    expect(
+      root.querySelector('[data-checkout-consolidated-ship-window="true"]')?.textContent,
+    ).toContain('Expédition estimée mi-décembre 2026');
+  });
+
+  it('displays consolidatedShipWindow and frames secondary preorder windows without duplicating the latest window in Step 3', async () => {
+    const earlyWindow = 'Expédition estimée mi-décembre 2026';
+    const lateWindow = 'Expédition estimée fin janvier 2027';
+    const mixedCart: CartEvaluationResult = {
+      ...SAMPLE_CART,
+      isMixedPreorderCart: true,
+      orderType: 'MIXED',
+      preorderShipWindows: [earlyWindow, lateWindow],
+      consolidatedShipWindow: lateWindow,
+    };
+
+    writeStoredCart({
+      items: [{ productId: SAMPLE_CART.items[0]!.productId, quantity: 1 }],
+      promoCode: null,
+    });
+
+    const recalculateAction: RecalculateCheckoutCartAction = vi.fn(async () =>
+      actionOk(mixedCart),
+    );
+    const quoteShippingAction: QuoteCheckoutShippingAction = vi.fn(async () =>
+      actionOk<CheckoutShippingQuote>({
+        cart: mixedCart,
+        destinationCountryCode: 'FR',
+        destinationPostalCode: '31000',
+        routedZoneCode: 'FR_METRO',
+        totalWeightGrams: 420,
+        maxFormat: 'STANDARD',
+        availableOptions: [DROM_OPTION],
+        selectedOption: DROM_OPTION,
+        unavailableNotices: [],
+        subtotalCents: 3200,
+        totalDiscountCents: 0,
+        discountedSubtotalCents: 3200,
+        shippingCents: 1290,
+        customsSurchargeCents: 0,
+        shippingTotalCents: 1290,
+        totalTtcCents: 4490,
+        totalHtCents: 4490,
+        vatCents: 0,
+        vatEnabled: false,
+        vatRateBps: 0,
+        vatMention: DEFAULT_STORE_SETTINGS.vatMention,
+        evaluatedAt: '2026-11-28T10:00:00.000Z',
+      }),
+    );
+
+    const root = await renderCheckout(
+      <TunnelCheckout
+        storeSettings={DEFAULT_STORE_SETTINGS}
+        recalculateCartAction={recalculateAction}
+        quoteShippingAction={quoteShippingAction}
+      />,
+    );
+
+    const setField = (selector: string, val: string) => {
+      const input = root.querySelector(selector) as HTMLInputElement;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(input, val);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+
+    await act(async () => {
+      setField('#checkout-email', 'claire@exemple.fr');
+      setField('#checkout-first-name', 'Claire');
+      setField('#checkout-last-name', 'Dupont');
+      setField('#checkout-address-line1', '10 rue de Metz');
+      setField('#checkout-postal-code', '31000');
+      setField('#checkout-city', 'Toulouse');
+    });
+
+    const step1Submit = Array.from(root.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Continuer vers la livraison'),
+    )!;
+    await act(async () => {
+      step1Submit.click();
+      await Promise.resolve();
+    });
+
+    const step2Continue = Array.from(root.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Continuer vers le récapitulatif'),
+    )!;
+    await act(async () => {
+      step2Continue.click();
+    });
+
+    const notice = root.querySelector('[data-checkout-preorder-notice="true"]');
+    expect(notice).not.toBeNull();
+    const consolidatedEl = notice?.querySelector('[data-checkout-consolidated-ship-window="true"]');
+    expect(consolidatedEl?.textContent).toBe(`Expédition groupée prévue : ${lateWindow}`);
+    expect(notice?.textContent).toContain(`Fenêtre incluse dans l’envoi groupé : ${earlyWindow}`);
+    expect(notice?.textContent?.split(lateWindow).length).toBe(2);
   });
 });

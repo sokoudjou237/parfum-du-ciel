@@ -208,6 +208,7 @@ export async function seedDatabase(databaseUrl?: string): Promise<void> {
           discountValue: promo.discountValue,
           minSubtotalCents: promo.minSubtotalCents,
           maxUses: promo.maxUses,
+          maxUsesPerCustomer: promo.maxUsesPerCustomer,
           usedCount: promo.usedCount,
           isStackable: promo.isStackable,
           isActive: promo.isActive,

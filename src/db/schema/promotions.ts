@@ -30,6 +30,7 @@ export const promotions = pgTable(
     discountValue: integer('discount_value').notNull(),
     minSubtotalCents: integer('min_subtotal_cents').notNull().default(0),
     maxUses: integer('max_uses'),
+    maxUsesPerCustomer: integer('max_uses_per_customer'),
     usedCount: integer('used_count').notNull().default(0),
     isStackable: boolean('is_stackable').notNull().default(false),
     isActive: boolean('is_active').notNull().default(true),
@@ -60,6 +61,10 @@ export const promotions = pgTable(
     check(
       'promotions_max_uses_chk',
       sql`${table.maxUses} IS NULL OR ${table.maxUses} > 0`,
+    ),
+    check(
+      'promotions_max_uses_per_customer_chk',
+      sql`${table.maxUsesPerCustomer} IS NULL OR ${table.maxUsesPerCustomer} > 0`,
     ),
     check('promotions_used_count_chk', sql`${table.usedCount} >= 0`),
     check(

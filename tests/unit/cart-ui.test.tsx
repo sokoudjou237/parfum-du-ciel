@@ -210,9 +210,18 @@ function makeFakeEvaluation(
     isMixedPreorderCart:
       lines.some((l) => l.saleMode === 'PREORDER') &&
       lines.some((l) => l.saleMode === 'CLASSIC'),
+    orderType: lines.some((l) => l.saleMode === 'PREORDER')
+      ? lines.some((l) => l.saleMode === 'CLASSIC')
+        ? 'MIXED'
+        : 'PREORDER'
+      : 'CLASSIC',
     preorderShipWindows: lines
       .map((l) => l.shipWindow)
       .filter((w): w is string => Boolean(w)),
+    consolidatedShipWindow:
+      lines
+        .map((l) => l.shipWindow)
+        .filter((w): w is string => Boolean(w))[0] ?? null,
     notices: [],
     evaluatedAt: '2026-11-27T12:00:00.000Z',
   };
@@ -301,6 +310,9 @@ describe('cart storage (pdc_cart_v1) & storefront cart UI (UX-DR21 / WCAG 2.2 AA
     expect(preorderNotice?.className).toContain('text-[#6E4F0E]');
     expect(preorderNotice?.textContent).toContain('Expédition estimée mi-décembre 2026');
     expect(preorderNotice?.textContent).toContain('consolidée');
+    expect(
+      document.querySelector('[data-cart-consolidated-ship-window="true"]')?.textContent,
+    ).toContain('Expédition estimée mi-décembre 2026');
   });
 
   it('handles promo code apply/error/remove, VAT display, and keyboard focus transfer on removal & decrement to 0', async () => {
@@ -676,5 +688,59 @@ describe('cart storage (pdc_cart_v1) & storefront cart UI (UX-DR21 / WCAG 2.2 AA
       retryBtn.click();
     });
     expect(document.querySelector('[data-cart-line="agenda-2027-essentiel"]')).not.toBeNull();
+  });
+
+  it('displays consolidatedShipWindow and frames earlier secondary windows without duplicating the latest window on a multi-window MIXED cart', async () => {
+    const earlyWindow = 'Expédition estimée mi-décembre 2026';
+    const lateWindow = 'Expédition estimée fin janvier 2027';
+    writeStoredCart({
+      items: [
+        { productId: AGENDA_PRODUCT.id, quantity: 1 },
+        { productId: CALENDRIER_DETAIL.id, quantity: 1 },
+      ],
+      promoCode: null,
+    });
+
+    const baseEval = makeFakeEvaluation(
+      [
+        { productId: AGENDA_PRODUCT.id, quantity: 1 },
+        { productId: CALENDRIER_DETAIL.id, quantity: 1 },
+      ],
+      null,
+    );
+    const multiWindowEval: CartEvaluationResult = {
+      ...baseEval,
+      isMixedPreorderCart: true,
+      orderType: 'MIXED',
+      preorderShipWindows: [earlyWindow, lateWindow],
+      consolidatedShipWindow: lateWindow,
+    };
+
+    const recalculateAction: CartRecalculateAction = vi.fn(async () =>
+      actionOk(multiWindowEval),
+    );
+
+    const rootEl = await renderIntoDom(
+      React.createElement(
+        StorefrontShellProvider,
+        { recalculateAction },
+        React.createElement(BarreNavigationVitrine, { storeSettings: DEFAULT_STORE_SETTINGS }),
+        React.createElement(TiroirPanier, { storeSettings: DEFAULT_STORE_SETTINGS }),
+      ),
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      (rootEl.querySelector('header button[aria-label*="Panier"]') as HTMLButtonElement).click();
+    });
+
+    const notice = document.querySelector('[data-cart-preorder-notice="true"]');
+    expect(notice).not.toBeNull();
+    const consolidatedEl = notice?.querySelector('[data-cart-consolidated-ship-window="true"]');
+    expect(consolidatedEl?.textContent).toBe(`Expédition groupée prévue : ${lateWindow}`);
+    expect(notice?.textContent).toContain(`Fenêtre incluse dans l’envoi groupé : ${earlyWindow}`);
+    expect(notice?.textContent?.split(lateWindow).length).toBe(2);
   });
 });

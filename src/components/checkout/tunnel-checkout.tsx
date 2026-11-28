@@ -1469,11 +1469,23 @@ export function TunnelCheckout({
                       ? 'Précommande & expédition consolidée'
                       : 'Article en précommande'}
                   </p>
-                  {cart.preorderShipWindows.map((win) => (
-                    <p key={win} className="font-medium">
-                      {win}
+                  {cart.consolidatedShipWindow ? (
+                    <p
+                      data-checkout-consolidated-ship-window="true"
+                      className="font-semibold"
+                    >
+                      {cart.isMixedPreorderCart
+                        ? `Expédition groupée prévue : ${cart.consolidatedShipWindow}`
+                        : `Expédition prévue : ${cart.consolidatedShipWindow}`}
                     </p>
-                  ))}
+                  ) : null}
+                  {cart.preorderShipWindows
+                    .filter((win) => win !== cart.consolidatedShipWindow)
+                    .map((win) => (
+                      <p key={win} className="font-medium">
+                        Fenêtre incluse dans l’envoi groupé : {win}
+                      </p>
+                    ))}
                   {cart.isMixedPreorderCart ? (
                     <p>
                       Votre commande associe des créations en stock et en

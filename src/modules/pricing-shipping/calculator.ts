@@ -39,6 +39,108 @@ const SCOPE_PRIORITY: Record<PromotionWithTargetsRecord['promotion']['scope'], n
   CART: 2,
 };
 
+const FRENCH_MONTHS: Readonly<Record<string, number>> = {
+  janvier: 1,
+  fevrier: 2,
+  mars: 3,
+  avril: 4,
+  mai: 5,
+  juin: 6,
+  juillet: 7,
+  aout: 8,
+  septembre: 9,
+  octobre: 10,
+  novembre: 11,
+  decembre: 12,
+};
+
+/**
+ * Extracts a comparable `YYYYMMDD` integer sort key from an ISO date (`YYYY-MM-DD`),
+ * numeric French date (`DD/MM/YYYY`), or French month/year expression
+ * (`début/mi-/fin + mois + année`) without altering the original label.
+ */
+export function parseShipWindowSortKey(rawWindow: string): number | null {
+  const isoMatch = rawWindow.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+  if (isoMatch) {
+    const year = Number.parseInt(isoMatch[1]!, 10);
+    const month = Number.parseInt(isoMatch[2]!, 10);
+    const day = Number.parseInt(isoMatch[3]!, 10);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return year * 10000 + month * 100 + day;
+    }
+  }
+
+  const dmyMatch = rawWindow.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/);
+  if (dmyMatch) {
+    const day = Number.parseInt(dmyMatch[1]!, 10);
+    const month = Number.parseInt(dmyMatch[2]!, 10);
+    const year = Number.parseInt(dmyMatch[3]!, 10);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return year * 10000 + month * 100 + day;
+    }
+  }
+
+  const normalized = rawWindow
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+  const frMatch = normalized.match(
+    /(?:(?:(debut|mi|fin)[\s-]+)|(?:(?:le\s+)?(\d{1,2})(?:er)?\s+))?(janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\s+(\d{4})\b/,
+  );
+  if (!frMatch) {
+    return null;
+  }
+
+  const qualifier = frMatch[1];
+  const explicitDay = frMatch[2] ? Number.parseInt(frMatch[2], 10) : null;
+  const monthName = frMatch[3]!;
+  const year = Number.parseInt(frMatch[4]!, 10);
+  const month = FRENCH_MONTHS[monthName];
+  if (!month) {
+    return null;
+  }
+
+  let day = 15;
+  if (explicitDay !== null && explicitDay >= 1 && explicitDay <= 31) {
+    day = explicitDay;
+  } else if (qualifier === 'debut') {
+    day = 1;
+  } else if (qualifier === 'mi') {
+    day = 15;
+  } else if (qualifier === 'fin') {
+    day = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  }
+
+  return year * 10000 + month * 100 + day;
+}
+
+/**
+ * Selects the latest preorder ship window verbatim (never truncating text).
+ */
+export function selectLatestShipWindow(windows: readonly string[]): string | null {
+  const nonEmpty = windows.map((w) => w.trim()).filter(Boolean);
+  if (nonEmpty.length === 0) {
+    return null;
+  }
+  if (nonEmpty.length === 1) {
+    return nonEmpty[0]!;
+  }
+
+  let bestWindow: string | null = null;
+  let bestKey = -1;
+
+  for (const win of nonEmpty) {
+    const key = parseShipWindowSortKey(win);
+    if (key !== null && key > bestKey) {
+      bestKey = key;
+      bestWindow = win;
+    }
+  }
+
+  return bestWindow ?? nonEmpty[nonEmpty.length - 1] ?? null;
+}
+
 function isWithinDateWindow(promo: PromotionWithTargetsRecord['promotion'], now: Date): boolean {
   const nowMs = now.getTime();
   if (promo.startsAt && promo.startsAt.getTime() > nowMs) {
@@ -486,12 +588,20 @@ export function calculateCartPricing(
 
   const hasPreorderItems = evaluatedLines.some((line) => line.saleMode === 'PREORDER');
   const hasClassicItems = evaluatedLines.some((line) => line.saleMode === 'CLASSIC');
+  const orderType = hasPreorderItems
+    ? hasClassicItems
+      ? 'MIXED'
+      : 'PREORDER'
+    : 'CLASSIC';
   const preorderShipWindows: string[] = [];
   for (const line of evaluatedLines) {
     if (line.saleMode === 'PREORDER' && line.shipWindow && !preorderShipWindows.includes(line.shipWindow)) {
       preorderShipWindows.push(line.shipWindow);
     }
   }
+  const consolidatedShipWindow = hasPreorderItems
+    ? selectLatestShipWindow(preorderShipWindows)
+    : null;
 
   return {
     items: evaluatedLines,
@@ -512,7 +622,9 @@ export function calculateCartPricing(
     promoRejection,
     hasPreorderItems,
     isMixedPreorderCart: hasPreorderItems && hasClassicItems,
+    orderType,
     preorderShipWindows,
+    consolidatedShipWindow,
     notices,
     evaluatedAt: now.toISOString(),
   };

@@ -8,6 +8,7 @@ export interface DefaultPromotionSeed {
   discountValue: number;
   minSubtotalCents: number;
   maxUses: number | null;
+  maxUsesPerCustomer: number | null;
   usedCount: number;
   isStackable: boolean;
   isActive: boolean;
@@ -30,6 +31,7 @@ export const DEFAULT_PROMOTIONS: readonly DefaultPromotionSeed[] = [
     discountValue: 1000,
     minSubtotalCents: 0,
     maxUses: null,
+    maxUsesPerCustomer: null,
     usedCount: 0,
     isStackable: false,
     isActive: true,

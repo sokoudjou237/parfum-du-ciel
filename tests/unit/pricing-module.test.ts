@@ -8,6 +8,8 @@ import {
   PROMO_RATE_LIMIT_MAX,
   calculateCartPricing,
   createPricingShippingModule,
+  promotionRowSchema,
+  selectLatestShipWindow,
   type CartProductRecord,
   type PricingRepository,
   type PromotionWithTargetsRecord,
@@ -65,6 +67,7 @@ function makePromotion(overrides: Partial<PromotionRow> = {}): PromotionRow {
     discountValue: 1000,
     minSubtotalCents: 0,
     maxUses: null,
+    maxUsesPerCustomer: null,
     usedCount: 0,
     isStackable: false,
     isActive: true,
@@ -1175,5 +1178,131 @@ describe('pricing-shipping calculator, promotions, VAT & rate limits', () => {
     } finally {
       process.env.DATABASE_URL = originalDbUrl;
     }
+  });
+
+  it('computes orderType (CLASSIC/PREORDER/MIXED), consolidatedShipWindow (latest FR/ISO date), and validates maxUsesPerCustomer', () => {
+    expect(
+      selectLatestShipWindow([
+        'Expédition estimée mi-décembre 2026',
+        'Expédition estimée fin janvier 2027',
+      ]),
+    ).toBe('Expédition estimée fin janvier 2027');
+
+    expect(
+      selectLatestShipWindow([
+        'Expédition estimée fin janvier 2027',
+        'Expédition prévue le 2027-02-15',
+        'Expédition début janvier 2027',
+      ]),
+    ).toBe('Expédition prévue le 2027-02-15');
+
+    expect(
+      selectLatestShipWindow([
+        'Expédition prévue le 20/01/2027',
+        'Expédition prévue le 05/02/2027',
+      ]),
+    ).toBe('Expédition prévue le 05/02/2027');
+
+    const classicProd = makeProduct({
+      id: 'prod-classic',
+      saleMode: 'CLASSIC',
+      stockQuantity: 5,
+      preorderQuota: 0,
+      preorderSoldCount: 0,
+      preorderShipWindow: null,
+    });
+    const preorderEarly = makeProduct({
+      id: 'prod-pre-1',
+      saleMode: 'PREORDER',
+      preorderQuota: 10,
+      preorderSoldCount: 2,
+      preorderShipWindow: 'Expédition estimée mi-décembre 2026',
+    });
+    const preorderLate = makeProduct({
+      id: 'prod-pre-2',
+      saleMode: 'PREORDER',
+      preorderQuota: 10,
+      preorderSoldCount: 2,
+      preorderShipWindow: 'Expédition estimée fin janvier 2027',
+    });
+
+    const productsById = new Map<string, CartProductRecord>([
+      [classicProd.id, { product: classicProd, categoryIds: [], primaryImageUrl: null, primaryImageAlt: 'C' }],
+      [preorderEarly.id, { product: preorderEarly, categoryIds: [], primaryImageUrl: null, primaryImageAlt: 'P1' }],
+      [preorderLate.id, { product: preorderLate, categoryIds: [], primaryImageUrl: null, primaryImageAlt: 'P2' }],
+    ]);
+    const availabilityByProductId = {
+      [classicProd.id]: {
+        status: 'IN_STOCK' as const,
+        label: 'En stock',
+        shipWindow: null,
+        grossCapacity: 5,
+        activeReserved: 0,
+        availableForSale: 5,
+        isPurchasable: true,
+        ctaLabel: 'Ajouter au panier',
+        statusDescription: null,
+      },
+      [preorderEarly.id]: {
+        status: 'PREORDER' as const,
+        label: 'Précommande · Expédition estimée mi-décembre 2026',
+        shipWindow: 'Expédition estimée mi-décembre 2026',
+        grossCapacity: 8,
+        activeReserved: 0,
+        availableForSale: 8,
+        isPurchasable: true,
+        ctaLabel: 'Précommander',
+        statusDescription: null,
+      },
+      [preorderLate.id]: {
+        status: 'PREORDER' as const,
+        label: 'Précommande · Expédition estimée fin janvier 2027',
+        shipWindow: 'Expédition estimée fin janvier 2027',
+        grossCapacity: 8,
+        activeReserved: 0,
+        availableForSale: 8,
+        isPurchasable: true,
+        ctaLabel: 'Précommander',
+        statusDescription: null,
+      },
+    };
+
+    const classicCart = calculateCartPricing({
+      requestedItems: [{ productId: classicProd.id, quantity: 1 }],
+      productsById,
+      availabilityByProductId,
+      automaticCampaigns: [],
+      promoCandidate: null,
+      requestedPromoCode: null,
+      storeSettings: DEFAULT_STORE_SETTINGS,
+      now: NOW,
+    });
+    expect(classicCart.orderType).toBe('CLASSIC');
+    expect(classicCart.consolidatedShipWindow).toBeNull();
+
+    const mixedCart = calculateCartPricing({
+      requestedItems: [
+        { productId: classicProd.id, quantity: 1 },
+        { productId: preorderEarly.id, quantity: 1 },
+        { productId: preorderLate.id, quantity: 1 },
+      ],
+      productsById,
+      availabilityByProductId,
+      automaticCampaigns: [],
+      promoCandidate: null,
+      requestedPromoCode: null,
+      storeSettings: DEFAULT_STORE_SETTINGS,
+      now: NOW,
+    });
+    expect(mixedCart.orderType).toBe('MIXED');
+    expect(mixedCart.isMixedPreorderCart).toBe(true);
+    expect(mixedCart.consolidatedShipWindow).toBe('Expédition estimée fin janvier 2027');
+
+    expect(
+      promotionRowSchema.safeParse(makePromotion({ maxUsesPerCustomer: 2 })).success,
+    ).toBe(true);
+    expect(
+      promotionRowSchema.safeParse(makePromotion({ maxUsesPerCustomer: 0 })).success,
+    ).toBe(false);
   });
 });

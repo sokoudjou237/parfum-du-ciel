@@ -140,6 +140,7 @@ function evaluateSimpleCart(
             discountValue: promoDiscountCents,
             minSubtotalCents: 0,
             maxUses: null,
+            maxUsesPerCustomer: null,
             usedCount: 0,
             isStackable: false,
             isActive: true,

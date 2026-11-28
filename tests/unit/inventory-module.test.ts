@@ -182,4 +182,48 @@ describe('inventory module — disponible_vente & 4 exclusive states', () => {
     expect(fallbackAvail.availableForSale).toBe(4);
     warnSpy.mockRestore();
   });
+
+  it('compiles createPgInventoryRepository query with status = RESERVED, reserved_pool = products.sale_mode, and expires_at > now', async () => {
+    const { PgDialect } = await import('drizzle-orm/pg-core');
+    const dialect = new PgDialect();
+    let capturedWhere: unknown;
+    const rows = [{ productId: '11111111-1111-4111-8111-111111111111', reservedTotal: 4 }];
+    const chain = {
+      from: vi.fn(() => chain),
+      innerJoin: vi.fn(() => chain),
+      where: vi.fn((cond: unknown) => {
+        capturedWhere = cond;
+        return chain;
+      }),
+      groupBy: vi.fn(async () => rows),
+    };
+
+    vi.resetModules();
+    vi.doMock('@/infra/db/index', async (importOriginal) => {
+      const orig = await importOriginal<typeof import('@/infra/db/index')>();
+      return {
+        ...orig,
+        getDb: vi.fn(() => ({
+          select: vi.fn(() => chain),
+        })),
+      };
+    });
+
+    const { createPgInventoryRepository } = await import('@/infra/db/inventory-repository');
+    const repo = createPgInventoryRepository();
+    const now = new Date('2026-11-28T10:00:00.000Z');
+    const result = await repo.findActiveReservedByProductIds(
+      ['11111111-1111-4111-8111-111111111111', 'not-a-uuid'],
+      now,
+    );
+
+    expect(result).toEqual({ '11111111-1111-4111-8111-111111111111': 4 });
+    const compiled = dialect.sqlToQuery(
+      capturedWhere as Parameters<typeof dialect.sqlToQuery>[0],
+    );
+    expect(compiled.sql).toContain('"stock_reservations"."status" =');
+    expect(compiled.sql).toContain('"stock_reservations"."reserved_pool" = "products"."sale_mode"');
+    expect(compiled.sql).toContain('"stock_reservations"."expires_at" >');
+    expect(compiled.params).toContain('RESERVED');
+  });
 });

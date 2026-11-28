@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type {
+  OrderType,
   ProductRow,
   ProductSaleMode,
   PromotionDiscountType,
@@ -13,6 +14,7 @@ import type {
   ShippingZoneRow,
 } from '@/db/schema';
 
+export const orderTypeSchema = z.enum(['CLASSIC', 'PREORDER', 'MIXED']);
 export const promotionScopeSchema = z.enum(['PRODUCT', 'CATEGORY', 'CART']);
 export const promotionDiscountTypeSchema = z.enum(['PERCENT', 'FIXED_CENTS']);
 export const shippingFormatSchema = z.enum(['STANDARD', 'GRAND_FORMAT']);
@@ -86,6 +88,7 @@ export const promotionRowSchema = z
     discountValue: z.number().int().min(1),
     minSubtotalCents: z.number().int().min(0),
     maxUses: z.number().int().min(1).nullable(),
+    maxUsesPerCustomer: z.number().int().min(1).nullable(),
     usedCount: z.number().int().min(0),
     isStackable: z.boolean(),
     isActive: z.boolean(),
@@ -184,7 +187,9 @@ export interface CartEvaluationResult {
   promoRejection: PromoRejection | null;
   hasPreorderItems: boolean;
   isMixedPreorderCart: boolean;
+  orderType: OrderType;
   preorderShipWindows: string[];
+  consolidatedShipWindow: string | null;
   notices: string[];
   evaluatedAt: string;
 }

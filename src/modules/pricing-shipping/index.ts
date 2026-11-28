@@ -3,11 +3,18 @@ import { buildRateLimitKey } from '@/lib/client-ip';
 import type { InventoryModule } from '@/modules/inventory';
 import type { StoreSettings } from '@/modules/settings';
 import type { RateLimitStore } from '@/ports';
-import { calculateCartPricing } from './calculator';
+import type { OrderType } from '@/db/schema';
+import {
+  calculateCartPricing,
+  parseShipWindowSortKey,
+  selectLatestShipWindow,
+} from './calculator';
 import type { PricingRepository } from './repository';
 import {
   applyPromoCodeInputSchema,
+  cartItemInputSchema,
   normalizePromoCode,
+  orderTypeSchema,
   promotionDiscountTypeSchema,
   promotionRowSchema,
   promotionScopeSchema,
@@ -43,14 +50,18 @@ export {
   applyPromoCodeInputSchema,
   calculateCartPricing,
   calculateCheckoutShipping,
+  cartItemInputSchema,
   computeMaxShippingFormat,
   normalizePromoCode,
+  orderTypeSchema,
+  parseShipWindowSortKey,
   promotionDiscountTypeSchema,
   promotionRowSchema,
   promotionScopeSchema,
   quoteCheckoutShippingInputSchema,
   recalculateCartInputSchema,
   resolveDestinationZoneCode,
+  selectLatestShipWindow,
   shippingCarrierMethodSchema,
   shippingCustomsModeSchema,
   shippingFormatSchema,
@@ -67,6 +78,7 @@ export type {
   CartItemInput,
   CartProductRecord,
   CheckoutShippingQuote,
+  OrderType,
   PricingRepository,
   PromoRejection,
   PromoRejectionReason,
