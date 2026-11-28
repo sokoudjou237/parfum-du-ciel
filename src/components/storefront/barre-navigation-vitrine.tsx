@@ -45,8 +45,13 @@ const MOBILE_MENU_INFO_LINKS = [
 
 export function BarreNavigationVitrine({ storeSettings }: { storeSettings: StoreSettings }) {
   const router = useRouter();
-  const { openCart, isCartOpen, isMenuOpen, setIsMenuOpen, openMenu, closeMenu } =
+  const { openCart, isCartOpen, totalItemCount, isMenuOpen, setIsMenuOpen, openMenu, closeMenu } =
     useStorefrontShell();
+
+  const cartAriaLabel =
+    totalItemCount > 1
+      ? `Panier, ${totalItemCount} articles`
+      : `Panier, ${totalItemCount} article`;
 
   const [isSearchOpen, setIsSearchOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState('');
@@ -180,12 +185,22 @@ export function BarreNavigationVitrine({ storeSettings }: { storeSettings: Store
               type="button"
               variant="ghost"
               size="icon"
-              aria-label="Panier, 0 article"
+              aria-label={cartAriaLabel}
               aria-expanded={isCartOpen}
               aria-controls="storefront-cart-drawer"
               onClick={openCart}
+              className="relative"
             >
               <ShoppingBag className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" />
+              {totalItemCount > 0 ? (
+                <span
+                  aria-hidden="true"
+                  data-cart-badge="header"
+                  className="absolute right-0.5 top-0.5 inline-flex min-h-[20px] min-w-[20px] items-center justify-center rounded-full bg-[#7E5E16] px-1 text-xs font-bold leading-none text-[#FFFFFF] tabular-nums"
+                >
+                  {totalItemCount}
+                </span>
+              ) : null}
             </Button>
           </div>
         </div>

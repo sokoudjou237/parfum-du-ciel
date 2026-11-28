@@ -9,11 +9,16 @@ import { useStorefrontShell } from './storefront-shell-provider';
 
 export function BarreNavigationMobileBasse() {
   const pathname = usePathname();
-  const { openCart, isCartOpen, openMenu, isMenuOpen } = useStorefrontShell();
+  const { openCart, isCartOpen, totalItemCount, openMenu, isMenuOpen } = useStorefrontShell();
 
   if (isOverlayFreeRoute(pathname)) {
     return null;
   }
+
+  const cartAriaLabel =
+    totalItemCount > 1
+      ? `Panier, ${totalItemCount} articles`
+      : `Panier, ${totalItemCount} article`;
 
   const isHomeActive = pathname === '/';
   const isShopActive =
@@ -93,10 +98,21 @@ export function BarreNavigationMobileBasse() {
             onClick={openCart}
             aria-expanded={isCartOpen}
             aria-controls="storefront-cart-drawer"
-            aria-label="Panier, 0 article"
+            aria-label={cartAriaLabel}
             className="focus-ring-light flex h-14 min-h-[44px] w-full min-w-[44px] flex-col items-center justify-center gap-0.5 border-t-2 border-transparent text-xs font-semibold leading-tight text-[#52525B]"
           >
-            <ShoppingBag className="h-4 w-4 text-[#52525B]" strokeWidth={1.6} aria-hidden="true" />
+            <span className="relative inline-flex items-center justify-center">
+              <ShoppingBag className="h-4 w-4 text-[#52525B]" strokeWidth={1.6} aria-hidden="true" />
+              {totalItemCount > 0 ? (
+                <span
+                  aria-hidden="true"
+                  data-cart-badge="mobile"
+                  className="absolute -right-3 -top-1.5 inline-flex min-h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#7E5E16] px-1 text-xs font-bold leading-none text-[#FFFFFF] tabular-nums"
+                >
+                  {totalItemCount}
+                </span>
+              ) : null}
+            </span>
             <span>Panier</span>
           </button>
         </li>

@@ -58,6 +58,7 @@ describe('AD-10 Docker, Coolify v4.7 & CI/GHCR infrastructure envelope', () => {
     const seedSource = readRepoFile('src/db/seed.ts');
     const editorialDefaultsSource = readRepoFile('src/db/editorial-defaults.ts');
     const catalogDefaultsSource = readRepoFile('src/db/catalog-defaults.ts');
+    const promotionDefaultsSource = readRepoFile('src/db/promotion-defaults.ts');
     const importRegex = /(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g;
 
     for (const match of seedSource.matchAll(importRegex)) {
@@ -73,5 +74,6 @@ describe('AD-10 Docker, Coolify v4.7 & CI/GHCR infrastructure envelope', () => {
 
     expect(Array.from(editorialDefaultsSource.matchAll(importRegex))).toHaveLength(0);
     expect(Array.from(catalogDefaultsSource.matchAll(importRegex))).toHaveLength(0);
+    expect(Array.from(promotionDefaultsSource.matchAll(importRegex))).toHaveLength(0);
   });
 });

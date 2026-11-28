@@ -1,9 +1,13 @@
+import {
+  applyPromoCodeAction,
+  recalculateCartAction,
+} from '@/app/(storefront)/cart-actions';
 import { BandeauAnnonce } from '@/components/storefront/bandeau-annonce';
 import { BarreNavigationMobileBasse } from '@/components/storefront/barre-navigation-mobile-basse';
 import { BarreNavigationVitrine } from '@/components/storefront/barre-navigation-vitrine';
 import { PiedDePage } from '@/components/storefront/pied-de-page';
 import { StorefrontShellProvider } from '@/components/storefront/storefront-shell-provider';
-import { TiroirPanierVide } from '@/components/storefront/tiroir-panier-vide';
+import { TiroirPanier } from '@/components/storefront/tiroir-panier';
 import { getContainer } from '@/lib/container';
 
 export async function StorefrontChrome({
@@ -18,7 +22,10 @@ export async function StorefrontChrome({
   ]);
 
   return (
-    <StorefrontShellProvider>
+    <StorefrontShellProvider
+      recalculateAction={recalculateCartAction}
+      applyPromoAction={applyPromoCodeAction}
+    >
       <div className="flex min-h-screen flex-col bg-[#FFFFFF] text-[#18181B]">
         <a
           href="#main-content"
@@ -40,7 +47,7 @@ export async function StorefrontChrome({
 
         <PiedDePage storeSettings={storeSettings} />
         <BarreNavigationMobileBasse />
-        <TiroirPanierVide storeSettings={storeSettings} />
+        <TiroirPanier storeSettings={storeSettings} />
       </div>
     </StorefrontShellProvider>
   );

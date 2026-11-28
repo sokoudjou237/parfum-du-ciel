@@ -22,7 +22,7 @@ export function GalerieFicheProduit({
   product: CatalogProductDetail;
   storeSettings: StoreSettings;
 }) {
-  const { openCart } = useStorefrontShell();
+  const { addItem } = useStorefrontShell();
 
   const [activeImageIndex, setActiveImageIndex] = React.useState(0);
   const [failedImageIds, setFailedImageIds] = React.useState<Record<string, boolean>>({});
@@ -86,7 +86,12 @@ export function GalerieFicheProduit({
     if (!isPurchasable) {
       return;
     }
-    openCart();
+    void addItem({
+      productId: product.id,
+      quantity: safeQuantity,
+      maxAvailable: product.availability.availableForSale,
+      title: product.title,
+    });
   };
 
   return (

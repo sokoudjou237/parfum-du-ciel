@@ -22,5 +22,7 @@ export type { PdfRenderer, PdfSmokeDocumentInput } from './pdf-renderer';
 export type {
   RateLimitConsumeInput,
   RateLimitConsumeResult,
+  RateLimitPeekInput,
+  RateLimitPeekResult,
   RateLimitStore,
 } from './rate-limit-store';

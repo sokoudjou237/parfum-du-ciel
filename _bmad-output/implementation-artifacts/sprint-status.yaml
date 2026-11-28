@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 11-27-2026 09:53
-last_updated: 11-27-2026 20:53
+last_updated: 11-28-2026 01:17
 project: chlorophyll
 project_key: NOKEY
 tracking_system: file-system
@@ -40,7 +40,7 @@ development_status:
   1-1-initialisation-de-la-boutique-parfum-du-ciel-design-system-e: done
   1-2-vitrine-éditoriale-d-accueil-bannières-planifiées-et-pages-i: review
   1-3-catalogue-collections-recherche-instantanée-et-fiche-produit: review
-  1-4-panier-temps-réel-promotions-et-validation-serveur-des-codes: backlog
+  1-4-panier-temps-réel-promotions-et-validation-serveur-des-codes: review
   epic-1-retrospective: optional
 
   epic-2: backlog

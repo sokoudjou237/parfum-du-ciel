@@ -8,12 +8,14 @@ import {
   DEFAULT_CATALOG_PRODUCTS,
 } from './catalog-defaults';
 import { DEFAULT_EDITORIAL_PAGES, EDITORIAL_PAGE_SLUGS } from './editorial-defaults';
+import { DEFAULT_PROMOTIONS } from './promotion-defaults';
 import {
   categories,
   editorialPages,
   productCategories,
   productImages,
   products,
+  promotions,
   storeSettings,
 } from './schema';
 
@@ -177,6 +179,39 @@ export async function seedDatabase(databaseUrl?: string): Promise<void> {
           })
           .onConflictDoNothing({ target: productImages.r2Key });
       }
+    }
+
+    for (const promo of DEFAULT_PROMOTIONS) {
+      if (promo.code) {
+        const [existingPromo] = await db
+          .select({ id: promotions.id })
+          .from(promotions)
+          .where(eq(promotions.code, promo.code))
+          .limit(1);
+
+        if (existingPromo) {
+          continue;
+        }
+      }
+
+      await db
+        .insert(promotions)
+        .values({
+          name: promo.name,
+          description: promo.description,
+          code: promo.code,
+          scope: promo.scope,
+          discountType: promo.discountType,
+          discountValue: promo.discountValue,
+          minSubtotalCents: promo.minSubtotalCents,
+          maxUses: promo.maxUses,
+          usedCount: promo.usedCount,
+          isStackable: promo.isStackable,
+          isActive: promo.isActive,
+          startsAt: promo.startsAt,
+          endsAt: promo.endsAt,
+        })
+        .onConflictDoNothing();
     }
   } finally {
     await client.end();

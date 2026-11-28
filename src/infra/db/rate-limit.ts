@@ -1,14 +1,43 @@
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { rateLimits } from '@/db/schema';
 import type {
   RateLimitConsumeInput,
   RateLimitConsumeResult,
+  RateLimitPeekInput,
+  RateLimitPeekResult,
   RateLimitStore,
-} from '@/modules/editorial';
+} from '@/ports';
 import { getDb } from './index';
 
 export function createPgRateLimitStore(): RateLimitStore {
   return {
+    async peek(input: RateLimitPeekInput): Promise<RateLimitPeekResult> {
+      const db = getDb();
+      if (!db) {
+        throw new Error('DATABASE_URL is not configured');
+      }
+
+      const now = input.now ?? new Date();
+      const rows = await db
+        .select({
+          count: rateLimits.count,
+          expiresAt: rateLimits.expiresAt,
+        })
+        .from(rateLimits)
+        .where(eq(rateLimits.key, input.key))
+        .limit(1);
+
+      const row = rows[0];
+      if (!row || row.expiresAt.getTime() <= now.getTime()) {
+        return { allowed: true, count: 0 };
+      }
+
+      return {
+        allowed: row.count < input.limit,
+        count: row.count,
+      };
+    },
+
     async consume(input: RateLimitConsumeInput): Promise<RateLimitConsumeResult> {
       const db = getDb();
       if (!db) {

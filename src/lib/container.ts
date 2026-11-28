@@ -3,6 +3,7 @@ import {
   createPgCatalogRepository,
   createPgEditorialRepository,
   createPgInventoryRepository,
+  createPgPricingRepository,
   createPgRateLimitStore,
   createPgSettingsRepository,
 } from '@/infra/db';
@@ -19,6 +20,10 @@ import {
 } from '@/modules/editorial';
 import { createInventoryModule, type InventoryModule } from '@/modules/inventory';
 import {
+  createPricingShippingModule,
+  type PricingShippingModule,
+} from '@/modules/pricing-shipping';
+import {
   createSettingsModule,
   type SettingsModule,
   type StoreSettings,
@@ -30,6 +35,7 @@ export interface AppContainer {
   editorial: EditorialModule;
   inventory: InventoryModule;
   catalog: CatalogModule;
+  pricingShipping: PricingShippingModule;
   emailSender: EmailSender;
   pdfRenderer: PdfRenderer;
 }
@@ -61,10 +67,11 @@ export function getContainer(): AppContainer {
     checkDatabaseHealth: () => baseSettings.checkDatabaseHealth(),
   };
 
+  const rateLimitStore = createPgRateLimitStore();
   const emailSender = createResendEmailSender();
   const baseEditorial = createEditorialModule({
     repository: createPgEditorialRepository(),
-    rateLimitStore: createPgRateLimitStore(),
+    rateLimitStore,
     emailSender,
     getAlertEmail: async () => (await settings.getStoreSettings()).adminAlertEmail,
   });
@@ -115,6 +122,13 @@ export function getContainer(): AppContainer {
     getProductBySlug: getCachedProductBySlug,
   };
 
+  const pricingShipping = createPricingShippingModule({
+    repository: createPgPricingRepository(),
+    inventory,
+    rateLimitStore,
+    getStoreSettings: () => settings.getStoreSettings(),
+  });
+
   const pdfRenderer = createReactPdfRenderer();
 
   cachedContainer = {
@@ -122,6 +136,7 @@ export function getContainer(): AppContainer {
     editorial,
     inventory,
     catalog,
+    pricingShipping,
     emailSender,
     pdfRenderer,
   };

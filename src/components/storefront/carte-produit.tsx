@@ -10,7 +10,7 @@ import { BadgeEtatProduit } from './badge-etat-produit';
 import { useStorefrontShell } from './storefront-shell-provider';
 
 export function CarteProduit({ product }: { product: CatalogProductSummary }) {
-  const { openCart } = useStorefrontShell();
+  const { addItem } = useStorefrontShell();
   const [failedPrimaryUrl, setFailedPrimaryUrl] = React.useState<string | null>(null);
   const [failedHoverUrl, setFailedHoverUrl] = React.useState<string | null>(null);
 
@@ -47,7 +47,12 @@ export function CarteProduit({ product }: { product: CatalogProductSummary }) {
     if (isUnavailable) {
       return;
     }
-    openCart();
+    void addItem({
+      productId: product.id,
+      quantity: 1,
+      maxAvailable: product.availability.availableForSale,
+      title: product.title,
+    });
   };
 
   return (
