@@ -9,6 +9,7 @@ import {
 } from './catalog-defaults';
 import { DEFAULT_EDITORIAL_PAGES, EDITORIAL_PAGE_SLUGS } from './editorial-defaults';
 import { DEFAULT_PROMOTIONS } from './promotion-defaults';
+import { DEFAULT_SHIPPING_ZONES } from './shipping-defaults';
 import {
   categories,
   editorialPages,
@@ -16,6 +17,8 @@ import {
   productImages,
   products,
   promotions,
+  shippingRates,
+  shippingZones,
   storeSettings,
 } from './schema';
 
@@ -212,6 +215,60 @@ export async function seedDatabase(databaseUrl?: string): Promise<void> {
           endsAt: promo.endsAt,
         })
         .onConflictDoNothing();
+    }
+
+    for (const zone of DEFAULT_SHIPPING_ZONES) {
+      await db
+        .insert(shippingZones)
+        .values({
+          code: zone.code,
+          name: zone.name,
+          description: zone.description,
+          countryCodes: zone.countryCodes,
+          postalPrefixes: zone.postalPrefixes,
+          freeShippingThresholdCents: zone.freeShippingThresholdCents,
+          customsMode: zone.customsMode,
+          customsSurchargeCents: zone.customsSurchargeCents,
+          customsNotice: zone.customsNotice,
+          pickupDistrict: zone.pickupDistrict,
+          pickupInstructions: zone.pickupInstructions,
+          isActive: zone.isActive,
+          sortOrder: zone.sortOrder,
+        })
+        .onConflictDoNothing({ target: shippingZones.code });
+
+      const [existingZone] = await db
+        .select({ id: shippingZones.id })
+        .from(shippingZones)
+        .where(eq(shippingZones.code, zone.code))
+        .limit(1);
+
+      if (!existingZone) {
+        continue;
+      }
+
+      const existingRates = await db
+        .select({ id: shippingRates.id })
+        .from(shippingRates)
+        .where(eq(shippingRates.zoneId, existingZone.id))
+        .limit(1);
+
+      if (existingRates.length === 0 && zone.rates.length > 0) {
+        await db.insert(shippingRates).values(
+          zone.rates.map((rate) => ({
+            zoneId: existingZone.id,
+            carrierMethod: rate.carrierMethod,
+            label: rate.label,
+            formatFilter: rate.formatFilter,
+            minWeightGrams: rate.minWeightGrams,
+            maxWeightGrams: rate.maxWeightGrams,
+            priceCents: rate.priceCents,
+            estimatedDaysLabel: rate.estimatedDaysLabel,
+            isActive: rate.isActive,
+            sortOrder: rate.sortOrder,
+          })),
+        );
+      }
     }
   } finally {
     await client.end();

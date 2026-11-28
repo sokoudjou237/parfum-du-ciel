@@ -97,6 +97,10 @@ html {
   -moz-osx-font-smoothing: grayscale;
 }
 
+html:has([data-checkout-shell="true"]) {
+  scroll-padding-top: 64px;
+}
+
 @media (max-width: 639.98px) {
   html:has([data-mobile-bottom-bar="true"]) {
     scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom));

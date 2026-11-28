@@ -6,6 +6,7 @@ export const CACHE_TAGS = {
   CATALOG_CATEGORIES: 'catalog-categories',
   CATALOG_PRODUCTS: 'catalog-products',
   PROMOTIONS: 'promotions',
+  SHIPPING: 'shipping',
   catalogCollection: (slug: string) => `catalog-collection:${slug}`,
   catalogProduct: (slug: string) => `catalog-product:${slug}`,
 } as const;

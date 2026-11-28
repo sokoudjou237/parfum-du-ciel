@@ -11,25 +11,53 @@ import {
   promotionDiscountTypeSchema,
   promotionRowSchema,
   promotionScopeSchema,
+  quoteCheckoutShippingInputSchema,
   recalculateCartInputSchema,
+  shippingCarrierMethodSchema,
+  shippingCustomsModeSchema,
+  shippingFormatSchema,
+  shippingRateRowSchema,
+  shippingZoneCodeSchema,
+  shippingZoneRowSchema,
+  validatePostalCodeForCountry,
   type AppliedDiscountSummary,
   type CartEvaluatedLine,
   type CartEvaluationResult,
   type CartItemInput,
   type CartProductRecord,
+  type CheckoutShippingQuote,
   type PromoRejection,
   type PromoRejectionReason,
   type PromotionWithTargetsRecord,
+  type QuoteCheckoutShippingInput,
+  type ShippingOptionQuote,
+  type ShippingZoneWithRatesRecord,
 } from './schema';
+import {
+  calculateCheckoutShipping,
+  computeMaxShippingFormat,
+  resolveDestinationZoneCode,
+} from './shipping-calculator';
 
 export {
   applyPromoCodeInputSchema,
   calculateCartPricing,
+  calculateCheckoutShipping,
+  computeMaxShippingFormat,
   normalizePromoCode,
   promotionDiscountTypeSchema,
   promotionRowSchema,
   promotionScopeSchema,
+  quoteCheckoutShippingInputSchema,
   recalculateCartInputSchema,
+  resolveDestinationZoneCode,
+  shippingCarrierMethodSchema,
+  shippingCustomsModeSchema,
+  shippingFormatSchema,
+  shippingRateRowSchema,
+  shippingZoneCodeSchema,
+  shippingZoneRowSchema,
+  validatePostalCodeForCountry,
 };
 
 export type {
@@ -38,10 +66,14 @@ export type {
   CartEvaluationResult,
   CartItemInput,
   CartProductRecord,
+  CheckoutShippingQuote,
   PricingRepository,
   PromoRejection,
   PromoRejectionReason,
   PromotionWithTargetsRecord,
+  QuoteCheckoutShippingInput,
+  ShippingOptionQuote,
+  ShippingZoneWithRatesRecord,
 };
 
 export const PROMO_RATE_LIMIT_MAX = 10;
@@ -58,6 +90,11 @@ export interface PricingShippingModule {
     clientIpKey: string,
     now?: Date,
   ): Promise<ActionResult<CartEvaluationResult>>;
+  quoteCheckoutShipping(
+    rawInput: unknown,
+    clientIpKey: string,
+    now?: Date,
+  ): Promise<ActionResult<CheckoutShippingQuote>>;
 }
 
 export interface PricingShippingModuleDeps {
@@ -86,6 +123,32 @@ function validatePromotions(
   return valid;
 }
 
+function validateShippingZones(
+  records: readonly ShippingZoneWithRatesRecord[],
+): ShippingZoneWithRatesRecord[] {
+  const valid: ShippingZoneWithRatesRecord[] = [];
+  for (const record of records) {
+    const parsedZone = shippingZoneRowSchema.safeParse(record.zone);
+    if (!parsedZone.success) {
+      console.warn('[pricing-shipping] skipped invalid shipping zone row');
+      continue;
+    }
+    const validRates = record.rates.flatMap((rate) => {
+      const parsedRate = shippingRateRowSchema.safeParse(rate);
+      if (!parsedRate.success) {
+        console.warn('[pricing-shipping] skipped invalid shipping rate row');
+        return [];
+      }
+      return [parsedRate.data];
+    });
+    valid.push({
+      zone: parsedZone.data,
+      rates: validRates,
+    });
+  }
+  return valid;
+}
+
 /**
  * Pricing & promotions domain module adhering to AD-1 and AD-2.
  */
@@ -96,6 +159,7 @@ export function createPricingShippingModule(
     items: readonly CartItemInput[],
     promoCode: string | null,
     now: Date,
+    preloadedStoreSettings?: StoreSettings,
   ): Promise<CartEvaluationResult> {
     const productIds = Array.from(new Set(items.map((item) => item.productId)));
 
@@ -110,7 +174,9 @@ export function createPricingShippingModule(
         promoCode && productIds.length > 0
           ? deps.repository.findPromotionByCode(promoCode)
           : Promise.resolve(null),
-        deps.getStoreSettings(),
+        preloadedStoreSettings !== undefined
+          ? Promise.resolve(preloadedStoreSettings)
+          : deps.getStoreSettings(),
       ]);
 
     const productsById = new Map<string, CartProductRecord>();
@@ -143,6 +209,16 @@ export function createPricingShippingModule(
       storeSettings,
       now,
     });
+  }
+
+  async function computeEvaluationWithSettings(
+    items: readonly CartItemInput[],
+    promoCode: string | null,
+    now: Date,
+  ): Promise<{ cart: CartEvaluationResult; storeSettings: StoreSettings }> {
+    const storeSettings = await deps.getStoreSettings();
+    const cart = await computeEvaluation(items, promoCode, now, storeSettings);
+    return { cart, storeSettings };
   }
 
   return {
@@ -269,6 +345,115 @@ export function createPricingShippingModule(
           'INTERNAL_ERROR',
           'Impossible de vérifier ce code promotionnel pour le moment. Merci de réessayer.',
           { field: 'promoCode' },
+        );
+      }
+    },
+
+    async quoteCheckoutShipping(
+      rawInput: unknown,
+      clientIpKey: string,
+      now = new Date(),
+    ): Promise<ActionResult<CheckoutShippingQuote>> {
+      const parsed = quoteCheckoutShippingInputSchema.safeParse(rawInput);
+      if (!parsed.success) {
+        const fieldErrors: Record<string, string> = {};
+        for (const issue of parsed.error.issues) {
+          const fieldKey = String(issue.path[0] ?? 'form');
+          if (!fieldErrors[fieldKey]) {
+            fieldErrors[fieldKey] = issue.message;
+          }
+        }
+        const firstIssue = parsed.error.issues[0];
+        const firstField = firstIssue?.path[0] ? String(firstIssue.path[0]) : undefined;
+        return actionError(
+          'VALIDATION_ERROR',
+          firstIssue?.message ?? 'Les informations de destination sont invalides.',
+          {
+            ...(firstField ? { field: firstField } : {}),
+            fieldErrors,
+          },
+        );
+      }
+
+      const {
+        items,
+        promoCode,
+        countryCode,
+        postalCode,
+        selectedZoneCode,
+        selectedRateId,
+        selectedCarrierMethod,
+      } = parsed.data;
+
+      const postalError = validatePostalCodeForCountry(countryCode, postalCode);
+      if (postalError) {
+        return actionError('VALIDATION_ERROR', postalError, {
+          field: 'postalCode',
+          fieldErrors: { postalCode: postalError },
+        });
+      }
+
+      try {
+        if (promoCode && items.length > 0 && deps.rateLimitStore.peek) {
+          const peekResult = await deps.rateLimitStore.peek({
+            key: buildRateLimitKey('promo', clientIpKey),
+            limit: PROMO_RATE_LIMIT_MAX,
+            now,
+          });
+          if (!peekResult.allowed) {
+            return actionError(
+              'RATE_LIMITED',
+              'Vous avez atteint la limite de 10 essais de code promo par tranche de 15 minutes. Merci de patienter avant de réessayer.',
+              { field: 'promoCode' },
+            );
+          }
+        }
+
+        const [{ cart, storeSettings }, rawZones] = await Promise.all([
+          computeEvaluationWithSettings(items, promoCode ?? null, now),
+          deps.repository.findActiveShippingZonesWithRates(),
+        ]);
+
+        if (
+          promoCode &&
+          cart.promoRejection !== null &&
+          cart.promoRejection.reason !== 'EMPTY_CART'
+        ) {
+          const rateResult = await deps.rateLimitStore.consume({
+            key: buildRateLimitKey('promo', clientIpKey),
+            limit: PROMO_RATE_LIMIT_MAX,
+            windowSeconds: PROMO_RATE_LIMIT_WINDOW_SECONDS,
+            now,
+          });
+
+          if (!rateResult.allowed) {
+            return actionError(
+              'RATE_LIMITED',
+              'Vous avez atteint la limite de 10 essais de code promo par tranche de 15 minutes. Merci de patienter avant de réessayer.',
+              { field: 'promoCode' },
+            );
+          }
+        }
+
+        const validZones = validateShippingZones(rawZones);
+        const quote = calculateCheckoutShipping({
+          cart,
+          countryCode,
+          postalCode,
+          zonesWithRates: validZones,
+          storeSettings,
+          selectedZoneCode: selectedZoneCode ?? null,
+          selectedRateId: selectedRateId ?? null,
+          selectedCarrierMethod: selectedCarrierMethod ?? null,
+          now,
+        });
+
+        return actionOk(quote);
+      } catch {
+        console.error('[pricing-shipping] shipping quote failed');
+        return actionError(
+          'INTERNAL_ERROR',
+          'Impossible de calculer les frais de livraison pour le moment. Vos saisies restent conservées.',
         );
       }
     },

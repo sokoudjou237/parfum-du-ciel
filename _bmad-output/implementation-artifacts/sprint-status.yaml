@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 11-27-2026 09:53
-last_updated: 11-28-2026 01:17
+last_updated: 11-28-2026 01:35
 project: chlorophyll
 project_key: NOKEY
 tracking_system: file-system
@@ -43,8 +43,8 @@ development_status:
   1-4-panier-temps-réel-promotions-et-validation-serveur-des-codes: review
   epic-1-retrospective: optional
 
-  epic-2: backlog
-  2-1-calcul-multi-zones-de-livraison-et-tunnel-checkout-étapes-1: backlog
+  epic-2: in-progress
+  2-1-calcul-multi-zones-de-livraison-et-tunnel-checkout-étapes-1: review
   2-2-verrouillage-atomique-de-stock-quotas-précommande-et-paniers: backlog
   2-3-paiement-cb-eur-via-stripe-deferred-paymentelement-saq-a-3ds: backlog
   2-4-traitement-idempotent-des-webhooks-stripe-et-création-atomiq: backlog

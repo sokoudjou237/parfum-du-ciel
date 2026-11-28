@@ -436,6 +436,9 @@ describe('pricing-shipping calculator, promotions, VAT & rate limits', () => {
         if (code === 'CUMUL10') return stackablePromo;
         return null;
       },
+      async findActiveShippingZonesWithRates() {
+        return [];
+      },
     };
 
     const mod = createPricingShippingModule({
@@ -550,6 +553,9 @@ describe('pricing-shipping calculator, promotions, VAT & rate limits', () => {
         async findPromotionByCode() {
           return null;
         },
+        async findActiveShippingZonesWithRates() {
+          return [];
+        },
       },
       inventory: makeInventory(),
       rateLimitStore: store,
@@ -646,6 +652,9 @@ describe('pricing-shipping calculator, promotions, VAT & rate limits', () => {
           if (code === 'MIN50') return minSubtotalPromo;
           if (code === 'PARFUM10') return validPromo;
           return null;
+        },
+        async findActiveShippingZonesWithRates() {
+          return [];
         },
       },
       inventory: makeInventory(),
@@ -969,6 +978,9 @@ describe('pricing-shipping calculator, promotions, VAT & rate limits', () => {
         async findPromotionByCode() {
           return null;
         },
+        async findActiveShippingZonesWithRates() {
+          return [];
+        },
       },
       inventory: makeInventory(),
       rateLimitStore: store,
@@ -1085,6 +1097,81 @@ describe('pricing-shipping calculator, promotions, VAT & rate limits', () => {
         allowed: false,
         count: 10,
       });
+
+      // Verify findActiveShippingZonesWithRates SQL filtering, ordering & ratesByZone grouping
+      const zoneA = {
+        id: 'zone-a',
+        code: 'LOCAL_TOULOUSE',
+        name: 'Toulouse',
+        description: null,
+        countryCodes: ['FR'],
+        postalPrefixes: [],
+        freeShippingThresholdCents: 0,
+        customsMode: 'NONE',
+        customsSurchargeCents: 0,
+        customsNotice: null,
+        pickupDistrict: 'Saint-Cyprien',
+        pickupInstructions: 'Consignes',
+        isActive: true,
+        sortOrder: 0,
+        createdAt: NOW,
+        updatedAt: NOW,
+      };
+      const zoneB = {
+        ...zoneA,
+        id: 'zone-b',
+        code: 'FR_METRO',
+        name: 'France',
+        sortOrder: 1,
+      };
+      const rateA1 = {
+        id: 'rate-a1',
+        zoneId: 'zone-a',
+        carrierMethod: 'LOCAL_PICKUP',
+        label: 'Retrait Toulouse',
+        formatFilter: 'STANDARD',
+        minWeightGrams: 0,
+        maxWeightGrams: 30000,
+        priceCents: 0,
+        estimatedDaysLabel: '24-48h',
+        isActive: true,
+        sortOrder: 0,
+        createdAt: NOW,
+        updatedAt: NOW,
+      };
+      const rateB1 = {
+        ...rateA1,
+        id: 'rate-b1',
+        zoneId: 'zone-b',
+        carrierMethod: 'HOME_STANDARD',
+        label: 'Colissimo',
+        priceCents: 490,
+      };
+      const rateB2 = {
+        ...rateA1,
+        id: 'rate-b2',
+        zoneId: 'zone-b',
+        carrierMethod: 'RELAY_POINT',
+        label: 'Point Relais',
+        priceCents: 390,
+      };
+
+      const shippingOrderByMock = vi
+        .fn()
+        .mockResolvedValueOnce([zoneA, zoneB])
+        .mockResolvedValueOnce([rateA1, rateB1, rateB2])
+        .mockResolvedValueOnce([]);
+      whereMock.mockImplementation(() => ({ orderBy: shippingOrderByMock }));
+
+      const hydratedZones = await repo.findActiveShippingZonesWithRates();
+      expect(hydratedZones).toHaveLength(2);
+      expect(hydratedZones[0]?.zone.code).toBe('LOCAL_TOULOUSE');
+      expect(hydratedZones[0]?.rates).toEqual([rateA1]);
+      expect(hydratedZones[1]?.zone.code).toBe('FR_METRO');
+      expect(hydratedZones[1]?.rates).toEqual([rateB1, rateB2]);
+
+      const emptyZones = await repo.findActiveShippingZonesWithRates();
+      expect(emptyZones).toEqual([]);
     } finally {
       process.env.DATABASE_URL = originalDbUrl;
     }

@@ -1,0 +1,1539 @@
+'use client';
+
+import * as React from 'react';
+import { useRouter } from 'next/navigation';
+import { ArrowLeft, Check, MapPin, ShieldCheck } from 'lucide-react';
+import { useNotificationToast } from '@/components/storefront/notification-toast';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import type { ActionResult } from '@/lib/action-result';
+import {
+  clearStoredCart,
+  readStoredCart,
+  writeStoredCart,
+  type StoredCartState,
+} from '@/lib/cart-storage';
+import { formatEuroCents } from '@/lib/format';
+import { cn } from '@/lib/utils';
+import type {
+  CartEvaluationResult,
+  CheckoutShippingQuote,
+  ShippingOptionQuote,
+} from '@/modules/pricing-shipping';
+import type { StoreSettings } from '@/modules/settings';
+import { CheckoutSummary } from './checkout-summary';
+import { CustomsNoticeCard, SelecteurLivraison } from './selecteur-livraison';
+
+export type RecalculateCheckoutCartAction = (
+  payload: unknown,
+) => Promise<ActionResult<CartEvaluationResult>>;
+
+export type QuoteCheckoutShippingAction = (
+  payload: unknown,
+) => Promise<ActionResult<CheckoutShippingQuote>>;
+
+interface CheckoutCountryOption {
+  code: string;
+  label: string;
+}
+
+const CHECKOUT_COUNTRIES: readonly CheckoutCountryOption[] = [
+  { code: 'FR', label: 'France métropolitaine & DROM (971–976)' },
+  { code: 'RE', label: 'La Réunion (974)' },
+  { code: 'GP', label: 'Guadeloupe (971)' },
+  { code: 'MQ', label: 'Martinique (972)' },
+  { code: 'GF', label: 'Guyane (973)' },
+  { code: 'YT', label: 'Mayotte (976)' },
+  { code: 'MU', label: 'Île Maurice' },
+  { code: 'MG', label: 'Madagascar' },
+  { code: 'BE', label: 'Belgique' },
+  { code: 'CH', label: 'Suisse' },
+  { code: 'LU', label: 'Luxembourg' },
+  { code: 'DE', label: 'Allemagne' },
+  { code: 'ES', label: 'Espagne' },
+  { code: 'IT', label: 'Italie' },
+  { code: 'PT', label: 'Portugal' },
+  { code: 'NL', label: 'Pays-Bas' },
+  { code: 'GB', label: 'Royaume-Uni' },
+  { code: 'CA', label: 'Canada' },
+  { code: 'US', label: 'États-Unis' },
+] as const;
+
+const FRENCH_DROM_COUNTRIES = new Set(['FR', 'RE', 'GP', 'MQ', 'GF', 'YT']);
+
+function getCountryLabel(code: string): string {
+  return (
+    CHECKOUT_COUNTRIES.find((entry) => entry.code === code)?.label ?? code
+  );
+}
+
+function validateClientPostalCode(countryCode: string, postalCode: string): string | null {
+  const normalizedCountry = countryCode.trim().toUpperCase();
+  const normalizedPostal = postalCode.trim();
+  if (FRENCH_DROM_COUNTRIES.has(normalizedCountry)) {
+    if (!/^\d{5}$/.test(normalizedPostal)) {
+      return 'Veuillez saisir un code postal à 5 chiffres valide (ex. 75001 ou 97400).';
+    }
+    return null;
+  }
+  if (!/^(?=.*[A-Za-z0-9])[A-Za-z0-9\s-]{2,16}$/.test(normalizedPostal)) {
+    return 'Veuillez saisir un code postal valide (2 à 16 caractères).';
+  }
+  return null;
+}
+
+interface BuyerFormState {
+  email: string;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  countryCode: string;
+  addressLine1: string;
+  addressLine2: string;
+  postalCode: string;
+  city: string;
+  billingSameAsShipping: boolean;
+  billingFullName: string;
+  billingAddressLine1: string;
+  billingPostalCode: string;
+  billingCity: string;
+  billingCountryCode: string;
+}
+
+const INITIAL_BUYER_FORM: BuyerFormState = {
+  email: '',
+  firstName: '',
+  lastName: '',
+  phone: '',
+  countryCode: 'FR',
+  addressLine1: '',
+  addressLine2: '',
+  postalCode: '',
+  city: '',
+  billingSameAsShipping: true,
+  billingFullName: '',
+  billingAddressLine1: '',
+  billingPostalCode: '',
+  billingCity: '',
+  billingCountryCode: 'FR',
+};
+
+type CheckoutStep = 1 | 2 | 3;
+
+interface QuoteOverrides {
+  selectedRateId?: string | null;
+  selectedZoneCode?: CheckoutShippingQuote['routedZoneCode'] | null;
+  selectedCarrierMethod?:
+    | NonNullable<CheckoutShippingQuote['selectedOption']>['carrierMethod']
+    | null;
+}
+
+const STEP1_BASE_FIELDS = new Set([
+  'email',
+  'firstName',
+  'lastName',
+  'phone',
+  'countryCode',
+  'addressLine1',
+  'postalCode',
+  'city',
+]);
+
+const STEP1_BILLING_FIELDS = new Set([
+  'billingFullName',
+  'billingAddressLine1',
+  'billingPostalCode',
+  'billingCity',
+]);
+
+export interface TunnelCheckoutProps {
+  storeSettings: StoreSettings;
+  recalculateCartAction: RecalculateCheckoutCartAction;
+  quoteShippingAction: QuoteCheckoutShippingAction;
+}
+
+export function TunnelCheckout({
+  storeSettings,
+  recalculateCartAction,
+  quoteShippingAction,
+}: TunnelCheckoutProps) {
+  const router = useRouter();
+  const { notify } = useNotificationToast();
+  const routerRef = React.useRef(router);
+  const notifyRef = React.useRef(notify);
+  const recalculateCartActionRef = React.useRef(recalculateCartAction);
+  React.useEffect(() => {
+    routerRef.current = router;
+    notifyRef.current = notify;
+    recalculateCartActionRef.current = recalculateCartAction;
+  }, [router, notify, recalculateCartAction]);
+
+  const [step, setStep] = React.useState<CheckoutStep>(1);
+  const [storedCart, setStoredCart] = React.useState<StoredCartState | null>(null);
+  const [cart, setCart] = React.useState<CartEvaluationResult | null>(null);
+  const [quote, setQuote] = React.useState<CheckoutShippingQuote | null>(null);
+  const [isInitialLoading, setIsInitialLoading] = React.useState(true);
+  const [isRedirectingEmpty, setIsRedirectingEmpty] = React.useState(false);
+  const [networkError, setNetworkError] = React.useState<string | null>(null);
+  const [promoRateLimitNotice, setPromoRateLimitNotice] = React.useState<
+    string | null
+  >(null);
+  const [isQuotingShipping, setIsQuotingShipping] = React.useState(false);
+  const [pendingRateId, setPendingRateId] = React.useState<string | null>(null);
+
+  const [form, setForm] = React.useState<BuyerFormState>(INITIAL_BUYER_FORM);
+  const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({});
+  const [relayPointName, setRelayPointName] = React.useState('');
+  const [relayPointError, setRelayPointError] = React.useState<string | null>(null);
+
+  const step1HeadingRef = React.useRef<HTMLHeadingElement | null>(null);
+  const step2HeadingRef = React.useRef<HTMLHeadingElement | null>(null);
+  const step3HeadingRef = React.useRef<HTMLHeadingElement | null>(null);
+  const prevStepRef = React.useRef<CheckoutStep | null>(null);
+  const relayPointInputRef = React.useRef<HTMLInputElement | null>(null);
+  const quoteRequestSeqRef = React.useRef(0);
+  const lastQuoteAttemptRef = React.useRef<QuoteOverrides | undefined>(undefined);
+
+  const focusFormField = React.useCallback((fieldKey: string) => {
+    const idMap: Record<string, string> = {
+      email: 'checkout-email',
+      firstName: 'checkout-first-name',
+      lastName: 'checkout-last-name',
+      phone: 'checkout-phone',
+      countryCode: 'checkout-country',
+      addressLine1: 'checkout-address-line1',
+      postalCode: 'checkout-postal-code',
+      city: 'checkout-city',
+      billingFullName: 'checkout-billing-fullname',
+      billingAddressLine1: 'checkout-billing-line1',
+      billingPostalCode: 'checkout-billing-postal',
+      billingCity: 'checkout-billing-city',
+    };
+    const domId = idMap[fieldKey];
+    if (domId && typeof document !== 'undefined') {
+      document.getElementById(domId)?.focus();
+    }
+  }, []);
+
+  const redirectEmptyCart = React.useCallback(
+    (description?: string) => {
+      setIsRedirectingEmpty(true);
+      setIsInitialLoading(false);
+      notifyRef.current({
+        id: 'empty-cart-redirect',
+        title: 'Votre panier est vide',
+        description:
+          description ??
+          'Ajoutez une création avant d’accéder au passage en caisse.',
+      });
+      routerRef.current.replace('/collections/toutes');
+    },
+    [],
+  );
+
+  const hydrateInitialCart = React.useCallback(async () => {
+    const localCart = readStoredCart();
+    if (localCart.items.length === 0) {
+      redirectEmptyCart();
+      return;
+    }
+
+    setStoredCart(localCart);
+    setIsInitialLoading(true);
+    setNetworkError(null);
+    setPromoRateLimitNotice(null);
+
+    try {
+      let result = await recalculateCartActionRef.current({
+        items: localCart.items,
+        promoCode: localCart.promoCode,
+      });
+
+      let clearedPromoDueToRateLimit = false;
+      if (!result.ok && result.code === 'RATE_LIMITED' && localCart.promoCode) {
+        const fallbackResult = await recalculateCartActionRef.current({
+          items: localCart.items,
+          promoCode: null,
+        });
+        result = fallbackResult;
+        if (fallbackResult.ok) {
+          clearedPromoDueToRateLimit = true;
+        }
+      }
+
+      if (!result.ok) {
+        setNetworkError(result.message);
+        setIsInitialLoading(false);
+        return;
+      }
+
+      if (result.data.items.length === 0) {
+        clearStoredCart();
+        redirectEmptyCart(
+          result.data.notices[0] ??
+            'Aucun article de votre panier n’est actuellement disponible.',
+        );
+        return;
+      }
+
+      const syncedState: StoredCartState = {
+        items: result.data.items.map((line) => ({
+          productId: line.productId,
+          quantity: line.quantity,
+        })),
+        promoCode: clearedPromoDueToRateLimit
+          ? null
+          : (result.data.appliedPromo?.code ?? null),
+      };
+      writeStoredCart(syncedState);
+      setStoredCart(syncedState);
+      setCart(result.data);
+      if (clearedPromoDueToRateLimit) {
+        setPromoRateLimitNotice(
+          'Votre code promotionnel n’a pas pu être vérifié après plusieurs tentatives ; votre panier a été chargé sans code promo.',
+        );
+      }
+      setIsInitialLoading(false);
+    } catch {
+      setNetworkError(
+        'Impossible de charger votre panier pour le moment. Vos articles restent conservés localement.',
+      );
+      setIsInitialLoading(false);
+    }
+  }, [redirectEmptyCart]);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) {
+        void hydrateInitialCart();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrateInitialCart]);
+
+  // Focus target <h2> on step transitions 1 <-> 2 <-> 3
+  React.useEffect(() => {
+    if (isInitialLoading || isRedirectingEmpty || !cart) {
+      return;
+    }
+
+    if (prevStepRef.current === null) {
+      prevStepRef.current = step;
+      return;
+    }
+
+    if (prevStepRef.current === step) {
+      return;
+    }
+
+    prevStepRef.current = step;
+    if (step === 1) {
+      step1HeadingRef.current?.focus();
+    } else if (step === 2) {
+      step2HeadingRef.current?.focus();
+    } else {
+      step3HeadingRef.current?.focus();
+    }
+  }, [step, isInitialLoading, isRedirectingEmpty, cart]);
+
+  const updateFormField = <K extends keyof BuyerFormState>(
+    key: K,
+    value: BuyerFormState[K],
+  ) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+    if (key === 'countryCode' || key === 'postalCode') {
+      setQuote(null);
+      setRelayPointName('');
+      setRelayPointError(null);
+    }
+    setFieldErrors((prev) => {
+      const shouldClearPostal =
+        key === 'countryCode' && Boolean(prev.postalCode);
+      const shouldClearBillingPostal =
+        key === 'billingCountryCode' && Boolean(prev.billingPostalCode);
+      if (!prev[key] && !shouldClearPostal && !shouldClearBillingPostal) {
+        return prev;
+      }
+      const next = { ...prev };
+      delete next[key];
+      if (shouldClearPostal) {
+        delete next.postalCode;
+      }
+      if (shouldClearBillingPostal) {
+        delete next.billingPostalCode;
+      }
+      return next;
+    });
+  };
+
+  const validateStep1 = (): Record<string, string> => {
+    const errors: Record<string, string> = {};
+    const emailTrimmed = form.email.trim();
+    if (!emailTrimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrimmed)) {
+      errors.email = 'Veuillez saisir une adresse e-mail valide.';
+    }
+    if (!form.firstName.trim()) {
+      errors.firstName = 'Veuillez saisir votre prénom.';
+    }
+    if (!form.lastName.trim()) {
+      errors.lastName = 'Veuillez saisir votre nom.';
+    }
+    if (!form.addressLine1.trim()) {
+      errors.addressLine1 = 'Veuillez saisir votre adresse postale.';
+    }
+    const postalMsg = validateClientPostalCode(form.countryCode, form.postalCode);
+    if (postalMsg) {
+      errors.postalCode = postalMsg;
+    }
+    if (!form.city.trim()) {
+      errors.city = 'Veuillez saisir votre ville.';
+    }
+
+    if (!form.billingSameAsShipping) {
+      if (!form.billingFullName.trim()) {
+        errors.billingFullName = 'Veuillez saisir le nom de facturation.';
+      }
+      if (!form.billingAddressLine1.trim()) {
+        errors.billingAddressLine1 =
+          'Veuillez saisir l’adresse de facturation.';
+      }
+      const billingPostalMsg = validateClientPostalCode(
+        form.billingCountryCode,
+        form.billingPostalCode,
+      );
+      if (billingPostalMsg) {
+        errors.billingPostalCode = billingPostalMsg;
+      }
+      if (!form.billingCity.trim()) {
+        errors.billingCity = 'Veuillez saisir la ville de facturation.';
+      }
+    }
+
+    return errors;
+  };
+
+  const goToStep1 = () => {
+    quoteRequestSeqRef.current += 1;
+    setIsQuotingShipping(false);
+    setPendingRateId(null);
+    setStep(1);
+  };
+
+  const requestShippingQuote = async (
+    overrides?: QuoteOverrides,
+  ): Promise<CheckoutShippingQuote | null> => {
+    if (!storedCart || storedCart.items.length === 0) {
+      redirectEmptyCart();
+      return null;
+    }
+
+    const seq = ++quoteRequestSeqRef.current;
+    lastQuoteAttemptRef.current = overrides;
+    setIsQuotingShipping(true);
+    setNetworkError(null);
+
+    const selectedRateId =
+      overrides && 'selectedRateId' in overrides
+        ? (overrides.selectedRateId ?? null)
+        : (quote?.selectedOption?.rateId ?? null);
+    const selectedZoneCode =
+      overrides && 'selectedZoneCode' in overrides
+        ? (overrides.selectedZoneCode ?? null)
+        : (quote?.selectedOption?.zoneCode ?? null);
+    const selectedCarrierMethod =
+      overrides && 'selectedCarrierMethod' in overrides
+        ? (overrides.selectedCarrierMethod ?? null)
+        : (quote?.selectedOption?.carrierMethod ?? null);
+
+    try {
+      const result = await quoteShippingAction({
+        items: storedCart.items,
+        promoCode: storedCart.promoCode,
+        countryCode: form.countryCode,
+        postalCode: form.postalCode.trim(),
+        selectedRateId,
+        selectedZoneCode,
+        selectedCarrierMethod,
+      });
+
+      if (seq !== quoteRequestSeqRef.current) {
+        return null;
+      }
+
+      if (!result.ok) {
+        if (result.code === 'VALIDATION_ERROR') {
+          const nextErrors = {
+            ...(result.fieldErrors ?? {}),
+          };
+          if (result.field && !nextErrors[result.field]) {
+            nextErrors[result.field] = result.message;
+          }
+          const errorKeys = Object.keys(nextErrors);
+          const allRenderedStep1 =
+            step === 1 &&
+            errorKeys.length > 0 &&
+            errorKeys.every(
+              (key) =>
+                STEP1_BASE_FIELDS.has(key) ||
+                (!form.billingSameAsShipping && STEP1_BILLING_FIELDS.has(key)),
+            );
+
+          if (allRenderedStep1) {
+            setFieldErrors(nextErrors);
+            focusFormField(errorKeys[0]!);
+          } else {
+            setNetworkError(result.message);
+          }
+        } else {
+          setNetworkError(result.message);
+        }
+        return null;
+      }
+
+      if (result.data.cart.items.length === 0) {
+        clearStoredCart();
+        redirectEmptyCart(
+          result.data.cart.notices[0] ??
+            'Aucun article de votre panier n’est actuellement disponible.',
+        );
+        return null;
+      }
+
+      const syncedState: StoredCartState = {
+        items: result.data.cart.items.map((line) => ({
+          productId: line.productId,
+          quantity: line.quantity,
+        })),
+        promoCode: result.data.cart.appliedPromo?.code ?? null,
+      };
+      writeStoredCart(syncedState);
+      setStoredCart(syncedState);
+      setCart(result.data.cart);
+      setQuote(result.data);
+      return result.data;
+    } catch {
+      if (seq !== quoteRequestSeqRef.current) {
+        return null;
+      }
+      setNetworkError(
+        'Impossible de recalculer les frais de livraison pour le moment. Vos saisies restent conservées.',
+      );
+      return null;
+    } finally {
+      if (seq === quoteRequestSeqRef.current) {
+        setIsQuotingShipping(false);
+        setPendingRateId(null);
+      }
+    }
+  };
+
+  const submitStep1AndAdvance = async () => {
+    if (isQuotingShipping) {
+      return;
+    }
+
+    const errors = validateStep1();
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      const firstKey = Object.keys(errors)[0];
+      if (firstKey) {
+        focusFormField(firstKey);
+      }
+      return;
+    }
+
+    setFieldErrors({});
+    const quoted = await requestShippingQuote({
+      selectedRateId: null,
+      selectedZoneCode: null,
+      selectedCarrierMethod: null,
+    });
+    if (quoted) {
+      setRelayPointError(null);
+      setStep(2);
+    }
+  };
+
+  const handleStep1Submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    await submitStep1AndAdvance();
+  };
+
+  const handleNetworkRetry = () => {
+    if (step === 1) {
+      void submitStep1AndAdvance();
+      return;
+    }
+    void requestShippingQuote(lastQuoteAttemptRef.current);
+  };
+
+  const handleSelectShippingRate = async (option: ShippingOptionQuote) => {
+    setRelayPointError(null);
+    setPendingRateId(option.rateId);
+    await requestShippingQuote({
+      selectedRateId: option.rateId,
+      selectedZoneCode: option.zoneCode,
+      selectedCarrierMethod: option.carrierMethod,
+    });
+  };
+
+  const handleStep2Continue = () => {
+    if (isQuotingShipping || !quote?.selectedOption) {
+      return;
+    }
+    if (
+      quote.selectedOption.requiresRelayPoint &&
+      relayPointName.trim().length < 3
+    ) {
+      setRelayPointError(
+        'Veuillez indiquer le Point Relais souhaité (au moins 3 caractères).',
+      );
+      relayPointInputRef.current?.focus();
+      return;
+    }
+    setRelayPointError(null);
+    setStep(3);
+  };
+
+  if (isRedirectingEmpty) {
+    return (
+      <div
+        data-checkout-redirecting="true"
+        role="status"
+        aria-live="polite"
+        className="rounded-[12px] border border-[#E4E2DD] bg-[#FAF9F7] p-6 text-center text-sm text-[#52525B]"
+      >
+        Redirection vers la boutique…
+      </div>
+    );
+  }
+
+  if (isInitialLoading) {
+    return (
+      <div
+        data-checkout-loading="true"
+        role="status"
+        aria-live="polite"
+        className="rounded-[12px] border border-[#E4E2DD] bg-[#FAF9F7] p-8 text-center text-sm text-[#52525B]"
+      >
+        Préparation de votre commande…
+      </div>
+    );
+  }
+
+  if (!cart) {
+    return (
+      <div
+        role="alert"
+        data-checkout-network-error="true"
+        className="space-y-3 rounded-[12px] border border-[#B91C1C]/40 bg-[#FFFFFF] p-6 text-sm text-[#B91C1C]"
+      >
+        <p className="font-medium">
+          {networkError ??
+            'Impossible de charger votre panier pour le moment.'}
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => void hydrateInitialCart()}
+        >
+          Réessayer
+        </Button>
+      </div>
+    );
+  }
+
+  const formattedDeliveryAddress = [
+    form.addressLine1.trim(),
+    form.addressLine2.trim(),
+    `${form.postalCode.trim()} ${form.city.trim()}`.trim(),
+    getCountryLabel(form.countryCode),
+  ]
+    .filter(Boolean)
+    .join(', ');
+
+  const formattedBillingAddress = form.billingSameAsShipping
+    ? `${form.firstName.trim()} ${form.lastName.trim()} — ${formattedDeliveryAddress}`
+    : [
+        form.billingFullName.trim(),
+        form.billingAddressLine1.trim(),
+        `${form.billingPostalCode.trim()} ${form.billingCity.trim()}`.trim(),
+        getCountryLabel(form.billingCountryCode),
+      ]
+        .filter(Boolean)
+        .join(', ');
+
+  const selectedOption = quote?.selectedOption ?? null;
+
+  return (
+    <div className="space-y-6">
+      <div className="space-y-2">
+        <h1 className="font-serif text-2xl font-semibold tracking-tight text-[#18181B] sm:text-3xl">
+          Finaliser votre commande
+        </h1>
+
+        <nav aria-label="Étapes de commande">
+          <ol className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {[
+              { number: 1 as const, label: 'Coordonnées' },
+              { number: 2 as const, label: 'Livraison' },
+              { number: 3 as const, label: 'Récapitulatif' },
+            ].map((item) => {
+              const isCurrent = step === item.number;
+              const isCompleted = step > item.number;
+              return (
+                <li key={item.number}>
+                  {isCompleted ? (
+                    <button
+                      type="button"
+                      aria-current={undefined}
+                      onClick={() => {
+                        if (item.number === 1) {
+                          goToStep1();
+                        } else {
+                          setStep(item.number);
+                        }
+                      }}
+                      className="focus-ring-light flex min-h-[44px] w-full cursor-pointer items-center gap-2.5 rounded-[10px] border border-[#E4E2DD] bg-[#FAF9F7] px-3.5 py-2 text-left text-xs font-semibold text-[#18181B] transition-colors duration-200 hover:border-[#7E5E16]"
+                    >
+                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#7E5E16] text-[#FFFFFF]">
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      </span>
+                      <span>
+                        {item.number}. {item.label}
+                      </span>
+                    </button>
+                  ) : (
+                    <div
+                      aria-current={isCurrent ? 'step' : undefined}
+                      className={cn(
+                        'flex min-h-[44px] items-center gap-2.5 rounded-[10px] border px-3.5 py-2 text-xs font-semibold',
+                        isCurrent
+                          ? 'border-[#7E5E16] bg-[#FFFFFF] text-[#18181B]'
+                          : 'border-[#E4E2DD] bg-[#FAF9F7] text-[#52525B]',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs tabular-nums',
+                          isCurrent
+                            ? 'bg-[#7E5E16] text-[#FFFFFF]'
+                            : 'border border-[#71717A] bg-[#FFFFFF] text-[#52525B]',
+                        )}
+                      >
+                        {item.number}
+                      </span>
+                      <span>
+                        {item.number}. {item.label}
+                      </span>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+      </div>
+
+      {cart.notices.length > 0 || promoRateLimitNotice ? (
+        <div
+          role="status"
+          aria-live="polite"
+          data-checkout-cart-notices="true"
+          className="space-y-1 rounded-[12px] border border-[#E4E2DD] bg-[#FAF9F7] p-4 text-xs leading-relaxed text-[#52525B]"
+        >
+          {promoRateLimitNotice ? <p>{promoRateLimitNotice}</p> : null}
+          {cart.notices.map((notice) => (
+            <p key={notice}>{notice}</p>
+          ))}
+        </div>
+      ) : null}
+
+      {networkError ? (
+        <div
+          role="alert"
+          data-checkout-network-error="true"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#B91C1C]/40 bg-[#FFFFFF] p-4 text-xs text-[#B91C1C]"
+        >
+          <p className="font-medium leading-relaxed">{networkError}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleNetworkRetry}
+          >
+            Réessayer
+          </Button>
+        </div>
+      ) : null}
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start">
+        <div className="min-w-0">
+          {step === 1 ? (
+            <section
+              aria-labelledby="checkout-step-1-heading"
+              data-checkout-step="1"
+              className="rounded-[12px] border border-[#E4E2DD] bg-[#FFFFFF] p-4 sm:p-6"
+            >
+              <h2
+                id="checkout-step-1-heading"
+                ref={step1HeadingRef}
+                tabIndex={-1}
+                className="focus-ring-light rounded-[4px] font-serif text-xl font-semibold text-[#18181B]"
+              >
+                1. Coordonnées et adresse
+              </h2>
+              <p className="mt-1 text-xs text-[#52525B]">
+                Votre adresse de facturation est saisie une seule fois par défaut.
+              </p>
+
+              <form
+                noValidate
+                onSubmit={(event) => void handleStep1Submit(event)}
+                className="mt-5 space-y-4"
+              >
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="checkout-email"
+                    className="block text-xs font-semibold text-[#18181B]"
+                  >
+                    Adresse e-mail *
+                  </label>
+                  <Input
+                    id="checkout-email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    value={form.email}
+                    onChange={(e) => updateFormField('email', e.target.value)}
+                    placeholder="claire@exemple.fr"
+                    aria-required="true"
+                    aria-invalid={fieldErrors.email ? 'true' : undefined}
+                    aria-describedby={
+                      fieldErrors.email ? 'checkout-email-error' : undefined
+                    }
+                  />
+                  {fieldErrors.email ? (
+                    <p
+                      id="checkout-email-error"
+                      role="alert"
+                      className="text-xs font-medium text-[#B91C1C]"
+                    >
+                      {fieldErrors.email}
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="checkout-first-name"
+                      className="block text-xs font-semibold text-[#18181B]"
+                    >
+                      Prénom *
+                    </label>
+                    <Input
+                      id="checkout-first-name"
+                      name="firstName"
+                      type="text"
+                      autoComplete="given-name"
+                      value={form.firstName}
+                      onChange={(e) =>
+                        updateFormField('firstName', e.target.value)
+                      }
+                      aria-required="true"
+                      aria-invalid={fieldErrors.firstName ? 'true' : undefined}
+                      aria-describedby={
+                        fieldErrors.firstName
+                          ? 'checkout-first-name-error'
+                          : undefined
+                      }
+                    />
+                    {fieldErrors.firstName ? (
+                      <p
+                        id="checkout-first-name-error"
+                        role="alert"
+                        className="text-xs font-medium text-[#B91C1C]"
+                      >
+                        {fieldErrors.firstName}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="checkout-last-name"
+                      className="block text-xs font-semibold text-[#18181B]"
+                    >
+                      Nom *
+                    </label>
+                    <Input
+                      id="checkout-last-name"
+                      name="lastName"
+                      type="text"
+                      autoComplete="family-name"
+                      value={form.lastName}
+                      onChange={(e) =>
+                        updateFormField('lastName', e.target.value)
+                      }
+                      aria-required="true"
+                      aria-invalid={fieldErrors.lastName ? 'true' : undefined}
+                      aria-describedby={
+                        fieldErrors.lastName
+                          ? 'checkout-last-name-error'
+                          : undefined
+                      }
+                    />
+                    {fieldErrors.lastName ? (
+                      <p
+                        id="checkout-last-name-error"
+                        role="alert"
+                        className="text-xs font-medium text-[#B91C1C]"
+                      >
+                        {fieldErrors.lastName}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="checkout-phone"
+                    className="block text-xs font-semibold text-[#18181B]"
+                  >
+                    Téléphone (recommandé pour le suivi transporteur)
+                  </label>
+                  <Input
+                    id="checkout-phone"
+                    name="phone"
+                    type="tel"
+                    autoComplete="tel"
+                    value={form.phone}
+                    onChange={(e) => updateFormField('phone', e.target.value)}
+                    placeholder="06 12 34 56 78"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="checkout-country"
+                    className="block text-xs font-semibold text-[#18181B]"
+                  >
+                    Pays ou territoire de destination *
+                  </label>
+                  <select
+                    id="checkout-country"
+                    name="countryCode"
+                    autoComplete="country"
+                    value={form.countryCode}
+                    onChange={(e) =>
+                      updateFormField('countryCode', e.target.value)
+                    }
+                    aria-required="true"
+                    aria-invalid={fieldErrors.countryCode ? 'true' : undefined}
+                    aria-describedby={
+                      fieldErrors.countryCode
+                        ? 'checkout-country-error'
+                        : undefined
+                    }
+                    className="focus-ring-light min-h-[44px] w-full rounded-[8px] border border-[#71717A] bg-[#FFFFFF] px-3 py-2 text-sm text-[#18181B]"
+                  >
+                    {CHECKOUT_COUNTRIES.map((country) => (
+                      <option key={country.code} value={country.code}>
+                        {country.label}
+                      </option>
+                    ))}
+                  </select>
+                  {fieldErrors.countryCode ? (
+                    <p
+                      id="checkout-country-error"
+                      role="alert"
+                      className="text-xs font-medium text-[#B91C1C]"
+                    >
+                      {fieldErrors.countryCode}
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="checkout-address-line1"
+                    className="block text-xs font-semibold text-[#18181B]"
+                  >
+                    Adresse postale *
+                  </label>
+                  <Input
+                    id="checkout-address-line1"
+                    name="addressLine1"
+                    type="text"
+                    autoComplete="address-line1"
+                    value={form.addressLine1}
+                    onChange={(e) =>
+                      updateFormField('addressLine1', e.target.value)
+                    }
+                    placeholder="Numéro et nom de rue"
+                    aria-required="true"
+                    aria-invalid={fieldErrors.addressLine1 ? 'true' : undefined}
+                    aria-describedby={
+                      fieldErrors.addressLine1
+                        ? 'checkout-address-line1-error'
+                        : undefined
+                    }
+                  />
+                  {fieldErrors.addressLine1 ? (
+                    <p
+                      id="checkout-address-line1-error"
+                      role="alert"
+                      className="text-xs font-medium text-[#B91C1C]"
+                    >
+                      {fieldErrors.addressLine1}
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="checkout-address-line2"
+                    className="block text-xs font-semibold text-[#18181B]"
+                  >
+                    Complément d&apos;adresse (optionnel)
+                  </label>
+                  <Input
+                    id="checkout-address-line2"
+                    name="addressLine2"
+                    type="text"
+                    autoComplete="address-line2"
+                    value={form.addressLine2}
+                    onChange={(e) =>
+                      updateFormField('addressLine2', e.target.value)
+                    }
+                    placeholder="Appartement, bâtiment, étage…"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="checkout-postal-code"
+                      className="block text-xs font-semibold text-[#18181B]"
+                    >
+                      Code postal *
+                    </label>
+                    <Input
+                      id="checkout-postal-code"
+                      name="postalCode"
+                      type="text"
+                      autoComplete="postal-code"
+                      value={form.postalCode}
+                      onChange={(e) =>
+                        updateFormField('postalCode', e.target.value)
+                      }
+                      placeholder="Ex. 31300 ou 97400"
+                      aria-required="true"
+                      aria-invalid={fieldErrors.postalCode ? 'true' : undefined}
+                      aria-describedby={
+                        fieldErrors.postalCode
+                          ? 'checkout-postal-code-error'
+                          : undefined
+                      }
+                    />
+                    {fieldErrors.postalCode ? (
+                      <p
+                        id="checkout-postal-code-error"
+                        role="alert"
+                        className="text-xs font-medium text-[#B91C1C]"
+                      >
+                        {fieldErrors.postalCode}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="checkout-city"
+                      className="block text-xs font-semibold text-[#18181B]"
+                    >
+                      Ville *
+                    </label>
+                    <Input
+                      id="checkout-city"
+                      name="city"
+                      type="text"
+                      autoComplete="address-level2"
+                      value={form.city}
+                      onChange={(e) => updateFormField('city', e.target.value)}
+                      aria-required="true"
+                      aria-invalid={fieldErrors.city ? 'true' : undefined}
+                      aria-describedby={
+                        fieldErrors.city ? 'checkout-city-error' : undefined
+                      }
+                    />
+                    {fieldErrors.city ? (
+                      <p
+                        id="checkout-city-error"
+                        role="alert"
+                        className="text-xs font-medium text-[#B91C1C]"
+                      >
+                        {fieldErrors.city}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="border-t border-[#E4E2DD] pt-4">
+                  <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-3 text-xs font-medium text-[#18181B]">
+                    <input
+                      type="checkbox"
+                      checked={form.billingSameAsShipping}
+                      onChange={(e) =>
+                        updateFormField('billingSameAsShipping', e.target.checked)
+                      }
+                      className="focus-ring-light h-5 w-5 rounded-[4px] border border-[#71717A] accent-[#7E5E16]"
+                    />
+                    <span>
+                      Utiliser la même adresse pour la facturation
+                    </span>
+                  </label>
+
+                  {!form.billingSameAsShipping ? (
+                    <div
+                      data-billing-distinct-fields="true"
+                      className="mt-3 space-y-3 rounded-[10px] border border-[#E4E2DD] bg-[#FAF9F7] p-4"
+                    >
+                      <p className="text-xs font-semibold text-[#18181B]">
+                        Adresse de facturation distincte
+                      </p>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="checkout-billing-fullname"
+                          className="block text-xs font-semibold text-[#18181B]"
+                        >
+                          Nom ou raison sociale de facturation *
+                        </label>
+                        <Input
+                          id="checkout-billing-fullname"
+                          type="text"
+                          autoComplete="billing name"
+                          value={form.billingFullName}
+                          onChange={(e) =>
+                            updateFormField('billingFullName', e.target.value)
+                          }
+                          aria-required="true"
+                          aria-invalid={
+                            fieldErrors.billingFullName ? 'true' : undefined
+                          }
+                          aria-describedby={
+                            fieldErrors.billingFullName
+                              ? 'checkout-billing-fullname-error'
+                              : undefined
+                          }
+                        />
+                        {fieldErrors.billingFullName ? (
+                          <p
+                            id="checkout-billing-fullname-error"
+                            role="alert"
+                            className="text-xs font-medium text-[#B91C1C]"
+                          >
+                            {fieldErrors.billingFullName}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="checkout-billing-line1"
+                          className="block text-xs font-semibold text-[#18181B]"
+                        >
+                          Adresse de facturation *
+                        </label>
+                        <Input
+                          id="checkout-billing-line1"
+                          type="text"
+                          autoComplete="billing address-line1"
+                          value={form.billingAddressLine1}
+                          onChange={(e) =>
+                            updateFormField(
+                              'billingAddressLine1',
+                              e.target.value,
+                            )
+                          }
+                          aria-required="true"
+                          aria-invalid={
+                            fieldErrors.billingAddressLine1 ? 'true' : undefined
+                          }
+                          aria-describedby={
+                            fieldErrors.billingAddressLine1
+                              ? 'checkout-billing-line1-error'
+                              : undefined
+                          }
+                        />
+                        {fieldErrors.billingAddressLine1 ? (
+                          <p
+                            id="checkout-billing-line1-error"
+                            role="alert"
+                            className="text-xs font-medium text-[#B91C1C]"
+                          >
+                            {fieldErrors.billingAddressLine1}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <label
+                            htmlFor="checkout-billing-postal"
+                            className="block text-xs font-semibold text-[#18181B]"
+                          >
+                            Code postal de facturation *
+                          </label>
+                          <Input
+                            id="checkout-billing-postal"
+                            type="text"
+                            autoComplete="billing postal-code"
+                            value={form.billingPostalCode}
+                            onChange={(e) =>
+                              updateFormField(
+                                'billingPostalCode',
+                                e.target.value,
+                              )
+                            }
+                            aria-required="true"
+                            aria-invalid={
+                              fieldErrors.billingPostalCode ? 'true' : undefined
+                            }
+                            aria-describedby={
+                              fieldErrors.billingPostalCode
+                                ? 'checkout-billing-postal-error'
+                                : undefined
+                            }
+                          />
+                          {fieldErrors.billingPostalCode ? (
+                            <p
+                              id="checkout-billing-postal-error"
+                              role="alert"
+                              className="text-xs font-medium text-[#B91C1C]"
+                            >
+                              {fieldErrors.billingPostalCode}
+                            </p>
+                          ) : null}
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label
+                            htmlFor="checkout-billing-city"
+                            className="block text-xs font-semibold text-[#18181B]"
+                          >
+                            Ville de facturation *
+                          </label>
+                          <Input
+                            id="checkout-billing-city"
+                            type="text"
+                            autoComplete="billing address-level2"
+                            value={form.billingCity}
+                            onChange={(e) =>
+                              updateFormField('billingCity', e.target.value)
+                            }
+                            aria-required="true"
+                            aria-invalid={
+                              fieldErrors.billingCity ? 'true' : undefined
+                            }
+                            aria-describedby={
+                              fieldErrors.billingCity
+                                ? 'checkout-billing-city-error'
+                                : undefined
+                            }
+                          />
+                          {fieldErrors.billingCity ? (
+                            <p
+                              id="checkout-billing-city-error"
+                              role="alert"
+                              className="text-xs font-medium text-[#B91C1C]"
+                            >
+                              {fieldErrors.billingCity}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="checkout-billing-country"
+                          className="block text-xs font-semibold text-[#18181B]"
+                        >
+                          Pays de facturation *
+                        </label>
+                        <select
+                          id="checkout-billing-country"
+                          autoComplete="billing country"
+                          value={form.billingCountryCode}
+                          onChange={(e) =>
+                            updateFormField(
+                              'billingCountryCode',
+                              e.target.value,
+                            )
+                          }
+                          aria-required="true"
+                          className="focus-ring-light min-h-[44px] w-full rounded-[8px] border border-[#71717A] bg-[#FFFFFF] px-3 py-2 text-sm text-[#18181B]"
+                        >
+                          {CHECKOUT_COUNTRIES.map((country) => (
+                            <option key={country.code} value={country.code}>
+                              {country.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="pt-2">
+                  <Button
+                    type="submit"
+                    aria-disabled={isQuotingShipping ? 'true' : undefined}
+                    className="w-full rounded-full sm:w-auto"
+                  >
+                    {isQuotingShipping
+                      ? 'Calcul de la livraison…'
+                      : 'Continuer vers la livraison'}
+                  </Button>
+                </div>
+              </form>
+            </section>
+          ) : step === 2 && quote ? (
+            <section
+              aria-labelledby="checkout-step-2-heading"
+              data-checkout-step="2"
+              className="space-y-5 rounded-[12px] border border-[#E4E2DD] bg-[#FFFFFF] p-4 sm:p-6"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2
+                    id="checkout-step-2-heading"
+                    ref={step2HeadingRef}
+                    tabIndex={-1}
+                    className="focus-ring-light rounded-[4px] font-serif text-xl font-semibold text-[#18181B]"
+                  >
+                    2. Mode de livraison
+                  </h2>
+                  <p className="mt-1 text-xs text-[#52525B]">
+                    Destination :{' '}
+                    <strong className="font-semibold text-[#18181B]">
+                      {getCountryLabel(quote.destinationCountryCode)} (
+                      {quote.destinationPostalCode})
+                    </strong>
+                  </p>
+                </div>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={goToStep1}
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Modifier les coordonnées</span>
+                </Button>
+              </div>
+
+              <SelecteurLivraison
+                quote={quote}
+                pendingRateId={pendingRateId}
+                isUpdating={isQuotingShipping}
+                formattedDeliveryAddress={formattedDeliveryAddress}
+                relayPointName={relayPointName}
+                relayPointError={relayPointError}
+                relayPointInputRef={relayPointInputRef}
+                onSelectRate={(option) => void handleSelectShippingRate(option)}
+                onChangeRelayPointName={(value) => {
+                  setRelayPointName(value);
+                  if (relayPointError) {
+                    setRelayPointError(null);
+                  }
+                }}
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E4E2DD] pt-4">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={goToStep1}
+                >
+                  Retour aux coordonnées
+                </Button>
+
+                <Button
+                  type="button"
+                  aria-disabled={
+                    isQuotingShipping || !selectedOption ? 'true' : undefined
+                  }
+                  onClick={handleStep2Continue}
+                >
+                  Continuer vers le récapitulatif
+                </Button>
+              </div>
+            </section>
+          ) : quote && selectedOption ? (
+            <section
+              aria-labelledby="checkout-step-3-heading"
+              data-checkout-step="3"
+              className="space-y-5 rounded-[12px] border border-[#E4E2DD] bg-[#FFFFFF] p-4 sm:p-6"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2
+                  id="checkout-step-3-heading"
+                  ref={step3HeadingRef}
+                  tabIndex={-1}
+                  className="focus-ring-light rounded-[4px] font-serif text-xl font-semibold text-[#18181B]"
+                >
+                  3. Récapitulatif et paiement
+                </h2>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setStep(2)}
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Retour à la livraison</span>
+                </Button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1 rounded-[10px] border border-[#E4E2DD] bg-[#FAF9F7] p-4 text-xs leading-relaxed">
+                  <p className="font-semibold text-[#18181B]">
+                    Coordonnées &amp; facturation
+                  </p>
+                  <p className="text-[#52525B]">{form.email.trim()}</p>
+                  <p className="break-words text-[#52525B]">
+                    {formattedBillingAddress}
+                  </p>
+                </div>
+
+                <div className="space-y-1 rounded-[10px] border border-[#E4E2DD] bg-[#FAF9F7] p-4 text-xs leading-relaxed">
+                  <p className="font-semibold text-[#18181B]">
+                    Mode d&apos;expédition retenu
+                  </p>
+                  <p className="font-medium text-[#18181B]">
+                    {selectedOption.label} —{' '}
+                    {formatEuroCents(selectedOption.shippingTotalCents)}
+                  </p>
+                  <p className="text-[#52525B]">
+                    {selectedOption.estimatedDaysLabel}
+                  </p>
+
+                  {selectedOption.zoneCode === 'LOCAL_TOULOUSE' ? (
+                    <div
+                      data-toulouse-pickup-details="true"
+                      className="mt-1 space-y-1 text-[#6B3541]"
+                    >
+                      <p className="flex items-center gap-1 font-semibold">
+                        <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>{selectedOption.pickupDistrict}</span>
+                      </p>
+                      <p>{selectedOption.pickupInstructions}</p>
+                    </div>
+                  ) : (
+                    <div
+                      data-carrier-address-summary="true"
+                      className="mt-1 space-y-1 text-[#52525B]"
+                    >
+                      <p className="break-words">{formattedDeliveryAddress}</p>
+                      {selectedOption.requiresRelayPoint &&
+                      relayPointName.trim() ? (
+                        <p className="font-medium text-[#18181B]">
+                          Point Relais : {relayPointName.trim()}
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <CustomsNoticeCard
+                customsMode={selectedOption.customsMode}
+                customsNotice={selectedOption.customsNotice}
+              />
+
+              {cart.hasPreorderItems ? (
+                <div
+                  data-checkout-preorder-notice="true"
+                  className="space-y-1 rounded-[12px] border border-[#E5D3A1] bg-[#FAF3E1] p-4 text-xs leading-relaxed text-[#6E4F0E]"
+                >
+                  <p className="font-bold">
+                    {cart.isMixedPreorderCart
+                      ? 'Précommande & expédition consolidée'
+                      : 'Article en précommande'}
+                  </p>
+                  {cart.preorderShipWindows.map((win) => (
+                    <p key={win} className="font-medium">
+                      {win}
+                    </p>
+                  ))}
+                  {cart.isMixedPreorderCart ? (
+                    <p>
+                      Votre commande associe des créations en stock et en
+                      précommande : un envoi unique sera effectué à la
+                      disponibilité complète de votre commande.
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <div
+                data-checkout-payment-preview="true"
+                className="flex items-start gap-3 rounded-[12px] border border-[#E4E2DD] bg-[#FAF9F7] p-4 text-xs leading-relaxed text-[#52525B]"
+              >
+                <ShieldCheck
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[#7E5E16]"
+                  strokeWidth={1.6}
+                  aria-hidden="true"
+                />
+                <div className="space-y-1">
+                  <p className="font-semibold text-[#18181B]">
+                    Montant total validé par le serveur :{' '}
+                    <span className="tabular-nums">
+                      {formatEuroCents(quote.totalTtcCents)}
+                    </span>
+                  </p>
+                  <p>
+                    Le module de paiement par carte bancaire (Stripe 3DS2) sera
+                    branché dans cette étape lors de la mise en place du
+                    paiement sécurisé.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E4E2DD] pt-4">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setStep(2)}
+                >
+                  Retour au mode de livraison
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={goToStep1}
+                >
+                  Modifier mes coordonnées
+                </Button>
+              </div>
+            </section>
+          ) : null}
+        </div>
+
+        <CheckoutSummary
+          cart={cart}
+          quote={quote}
+          storeSettings={storeSettings}
+        />
+      </div>
+    </div>
+  );
+}

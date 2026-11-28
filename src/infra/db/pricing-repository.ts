@@ -6,13 +6,17 @@ import {
   products,
   promotions,
   promotionTargets,
+  shippingRates,
+  shippingZones,
   type PromotionRow,
+  type ShippingRateRow,
 } from '@/db/schema';
 import { resolveMediaUrl } from '@/lib/media-url';
 import type {
   CartProductRecord,
   PricingRepository,
   PromotionWithTargetsRecord,
+  ShippingZoneWithRatesRecord,
 } from '@/modules/pricing-shipping';
 import { getDb } from './index';
 
@@ -183,6 +187,47 @@ export function createPgPricingRepository(): PricingRepository {
 
       const hydrated = await hydratePromotionTargets(promoRows);
       return hydrated[0] ?? null;
+    },
+
+    async findActiveShippingZonesWithRates(): Promise<ShippingZoneWithRatesRecord[]> {
+      const db = getDb();
+      if (!db) {
+        return [];
+      }
+
+      const zoneRows = await db
+        .select()
+        .from(shippingZones)
+        .where(eq(shippingZones.isActive, true))
+        .orderBy(asc(shippingZones.sortOrder), asc(shippingZones.code));
+
+      if (zoneRows.length === 0) {
+        return [];
+      }
+
+      const zoneIds = zoneRows.map((zone) => zone.id);
+      const rateRows = await db
+        .select()
+        .from(shippingRates)
+        .where(
+          and(
+            inArray(shippingRates.zoneId, zoneIds),
+            eq(shippingRates.isActive, true),
+          ),
+        )
+        .orderBy(asc(shippingRates.sortOrder), asc(shippingRates.minWeightGrams));
+
+      const ratesByZone = new Map<string, ShippingRateRow[]>();
+      for (const rate of rateRows) {
+        const list = ratesByZone.get(rate.zoneId) ?? [];
+        list.push(rate);
+        ratesByZone.set(rate.zoneId, list);
+      }
+
+      return zoneRows.map((zone) => ({
+        zone,
+        rates: ratesByZone.get(zone.id) ?? [],
+      }));
     },
   };
 }

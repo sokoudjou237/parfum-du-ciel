@@ -472,4 +472,54 @@ describe('editorial SQL migration, defaults & module behaviour', () => {
       }),
     ).rejects.toThrow('Resend email delivery failed');
   });
+
+  it('seedDatabase inserts shippingZones and shippingRates when a zone exists without rates, and skips when rates exist', async () => {
+    const { shippingZones, shippingRates } = await import('@/db/schema');
+    let shippingZoneSelectIdx = 0;
+
+    const selectMock = vi.fn(() => ({
+      from: (table: unknown) => ({
+        where: () => ({
+          limit: async () => {
+            if (table === shippingZones) {
+              shippingZoneSelectIdx += 1;
+              return [{ id: `zone-${shippingZoneSelectIdx}` }];
+            }
+            if (table === shippingRates) {
+              // First zone already has rates; remaining 4 zones have 0 rates
+              return shippingZoneSelectIdx === 1 ? [{ id: 'existing-rate' }] : [];
+            }
+            return [];
+          },
+        }),
+      }),
+    }));
+
+    const insertedBatches: unknown[] = [];
+    const insertMock = vi.fn((table: unknown) => ({
+      values: (vals: unknown) => {
+        if (table === shippingRates) {
+          insertedBatches.push(vals);
+        }
+        return {
+          onConflictDoNothing: () => ({
+            returning: async () => [{ id: 'inserted-id' }],
+          }),
+        };
+      },
+    }));
+
+    vi.doMock('postgres', () => ({
+      default: vi.fn(() => ({ end: vi.fn().mockResolvedValue(undefined) })),
+    }));
+    vi.doMock('drizzle-orm/postgres-js', () => ({
+      drizzle: vi.fn(() => ({ select: selectMock, insert: insertMock })),
+    }));
+
+    const { seedDatabase } = await import('@/db/seed');
+    await seedDatabase('postgresql://postgres:postgres@127.0.0.1:5432/test_db');
+
+    expect(shippingZoneSelectIdx).toBe(5);
+    expect(insertedBatches).toHaveLength(4);
+  });
 });
