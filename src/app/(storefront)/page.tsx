@@ -1,9 +1,15 @@
-import { BoutiqueAccueil } from '@/components/storefront/boutique-accueil';
+import type { Metadata } from 'next';
+import { AccueilMinistere } from '@/components/storefront/accueil-ministere';
+import { MINISTRY_HOME_DESCRIPTION, MINISTRY_HOME_TITLE } from '@/lib/ministry-content';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-// Temporaire : même contenu que /boutique jusqu'à la Story 6.2 (accueil du ministère).
+export const metadata: Metadata = {
+  title: { absolute: MINISTRY_HOME_TITLE },
+  description: MINISTRY_HOME_DESCRIPTION,
+};
+
 export default function StorefrontHomePage() {
-  return <BoutiqueAccueil />;
+  return <AccueilMinistere />;
 }

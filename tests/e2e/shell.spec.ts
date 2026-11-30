@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { MINISTRY_HOME_DESCRIPTION, MINISTRY_HOME_TITLE } from '../../src/lib/ministry-content';
 
 test.describe('Story 1.1 — Enveloppe vitrine PARFUM DU CIEL & /api/health', () => {
   test('GET /api/health returns 200 ok with no-store and security headers on /', async ({
@@ -16,6 +17,26 @@ test.describe('Story 1.1 — Enveloppe vitrine PARFUM DU CIEL & /api/health', ()
     const csp = homeResponse.headers()['content-security-policy'];
     expect(csp).toContain("font-src 'self'");
     expect(csp).toContain('https://js.stripe.com');
+  });
+
+  test('renders the ministry home on / without overflow, with a single h1 and no third party', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await expect(page).toHaveTitle(MINISTRY_HOME_TITLE);
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+      'content',
+      MINISTRY_HOME_DESCRIPTION,
+    );
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+    await expect(page.locator('blockquote')).toContainText('Psaumes 68:11');
+    await expect(page.locator('[data-accueil-produits="true"]')).toHaveCount(0);
+    await expect(page.locator('iframe')).toHaveCount(0);
+    await expect(page.locator('main a[href="/boutique"]').first()).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+    expect(overflow).toBe(false);
   });
 
   test('renders editorial home shell without horizontal overflow or missing logo', async ({

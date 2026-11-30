@@ -343,4 +343,28 @@ describe('editorial storefront UI components', () => {
       'Agendas 2027',
     );
   });
+
+  it('BanniereHero fallback defaults to the boutique hero and switches to the ministry hero', async () => {
+    const shop = await renderIntoDom(
+      React.createElement(BanniereHero, { slides: [], storeSettings: DEFAULT_STORE_SETTINGS }),
+    );
+    expect(shop.querySelector('h1')?.textContent).toMatch(/Agendas/);
+    expect(shop.querySelector('[data-hero-variant]')).toBeNull();
+    await act(async () => {
+      mountedRoot?.unmount();
+    });
+    mountedRoot = null;
+    container?.remove();
+    container = null;
+
+    const ministry = await renderIntoDom(
+      React.createElement(BanniereHero, {
+        slides: [],
+        storeSettings: DEFAULT_STORE_SETTINGS,
+        fallback: 'ministere',
+      }),
+    );
+    expect(ministry.querySelector('[data-hero-variant="ministere"] h1')).not.toBeNull();
+    expect(ministry.textContent).toContain('Ministère des Femmes');
+  });
 });

@@ -7,6 +7,9 @@ import { Button } from '@/components/ui/button';
 import { isExternalHttpHref } from '@/lib/media-url';
 import type { StorefrontBanner } from '@/modules/editorial';
 import type { StoreSettings } from '@/modules/settings';
+import { MINISTRY_MISSION, MINISTRY_SUBTITLE } from '@/lib/ministry-content';
+
+export type HeroFallbackVariant = 'boutique' | 'ministere';
 
 function HeroCta({
   href,
@@ -37,6 +40,43 @@ function HeroCta({
         {label}
       </a>
     </Button>
+  );
+}
+
+function MinistryFallbackHero({ storeSettings }: { storeSettings: StoreSettings }) {
+  return (
+    <section
+      aria-labelledby="hero-editorial-title"
+      data-hero-fallback="true"
+      data-hero-variant="ministere"
+      className="border-b border-[#E4E2DD] bg-gradient-to-b from-[#F8EDEA] to-[#FAF9F7]"
+    >
+      <div className="mx-auto flex min-h-[70vh] max-w-[1200px] flex-col items-center justify-center px-4 py-14 text-center sm:min-h-[82vh] sm:px-8">
+        <div className="mx-auto max-w-[640px] space-y-5">
+          <p className="text-xs font-semibold tracking-[0.12em] uppercase text-[#52525B]">
+            {MINISTRY_SUBTITLE}
+          </p>
+          <div aria-hidden="true" className="mx-auto h-px w-16 bg-[#C5A049]" />
+          <h1
+            id="hero-editorial-title"
+            className="font-serif text-[1.5rem] font-semibold leading-[1.18] tracking-[-0.015em] text-[#18181B] sm:text-[2.25rem] sm:leading-[1.14]"
+          >
+            {storeSettings.storeName}
+          </h1>
+          <p className="mx-auto max-w-[52ch] text-[0.9375rem] leading-[1.55] text-[#52525B] sm:text-base">
+            {MINISTRY_MISSION}
+          </p>
+          <div className="flex flex-col items-center justify-center gap-3 pt-2 sm:flex-row">
+            <Button asChild className="w-full rounded-full sm:w-auto">
+              <Link href="/a-propos">À propos</Link>
+            </Button>
+            <Button asChild variant="outline" className="w-full rounded-full sm:w-auto">
+              <Link href="/boutique">Visiter la boutique</Link>
+            </Button>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -79,9 +119,11 @@ function EditorialFallbackHero({ storeSettings }: { storeSettings: StoreSettings
 export function BanniereHero({
   slides,
   storeSettings,
+  fallback = 'boutique',
 }: {
   slides: StorefrontBanner[];
   storeSettings: StoreSettings;
+  fallback?: HeroFallbackVariant;
 }) {
   const [activeIndex, setActiveIndex] = React.useState(0);
   const [failedImageIds, setFailedImageIds] = React.useState<Record<string, boolean>>({});
@@ -112,7 +154,11 @@ export function BanniereHero({
   }, [currentSlide, primaryImage, markImageFailed]);
 
   if (slideCount === 0 || !currentSlide) {
-    return <EditorialFallbackHero storeSettings={storeSettings} />;
+    return fallback === 'ministere' ? (
+      <MinistryFallbackHero storeSettings={storeSettings} />
+    ) : (
+      <EditorialFallbackHero storeSettings={storeSettings} />
+    );
   }
 
   const goPrevious = () => {
