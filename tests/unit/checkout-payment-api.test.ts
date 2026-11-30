@@ -349,7 +349,7 @@ describe('Story 2.3 — Checkout session cookie HMAC & /api/checkout/* routes', 
     );
 
     expect(signed).toMatch(/^[A-Za-z0-9_-]+\.[0-9a-f]{64}$/);
-    expect(verifyCheckoutSessionCookie(signed, TEST_HMAC_SECRET)).toEqual({
+    expect(verifyCheckoutSessionCookie(signed, TEST_HMAC_SECRET, NOW.getTime())).toEqual({
       sessionToken: token,
       checkoutIntentId: intentId,
       issuedAt: NOW.getTime(),
@@ -357,10 +357,10 @@ describe('Story 2.3 — Checkout session cookie HMAC & /api/checkout/* routes', 
 
     const [encoded, sig] = signed.split('.');
     const tamperedSig = `${sig!.slice(0, -1)}${sig!.endsWith('0') ? '1' : '0'}`;
-    expect(verifyCheckoutSessionCookie(`${encoded}.${tamperedSig}`, TEST_HMAC_SECRET)).toBeNull();
-    expect(verifyCheckoutSessionCookie(`${encoded}x.${sig}`, TEST_HMAC_SECRET)).toBeNull();
-    expect(verifyCheckoutSessionCookie(signed, 'wrong-secret')).toBeNull();
-    expect(verifyCheckoutSessionCookie(null, TEST_HMAC_SECRET)).toBeNull();
+    expect(verifyCheckoutSessionCookie(`${encoded}.${tamperedSig}`, TEST_HMAC_SECRET, NOW.getTime())).toBeNull();
+    expect(verifyCheckoutSessionCookie(`${encoded}x.${sig}`, TEST_HMAC_SECRET, NOW.getTime())).toBeNull();
+    expect(verifyCheckoutSessionCookie(signed, 'wrong-secret', NOW.getTime())).toBeNull();
+    expect(verifyCheckoutSessionCookie(null, TEST_HMAC_SECRET, NOW.getTime())).toBeNull();
   });
 
   it('POST /api/checkout/initiate-payment enforces <= 50 units, 409 PRICE_CHANGED, nominal DB-before-Stripe + HttpOnly cookie, and 429 rate-limit', async () => {

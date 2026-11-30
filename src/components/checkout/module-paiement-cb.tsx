@@ -817,7 +817,7 @@ function ModulePaiementCbInner({
           />
           <div className="space-y-0.5">
             <p className="font-semibold text-[#18181B]">
-              Vos articles sont réservés jusqu&apos;à{' '}
+              Vos articles sont réservés jusqu’à{' '}
               <span data-ttl-time="true" className="tabular-nums font-bold">
                 {formattedTime}
               </span>

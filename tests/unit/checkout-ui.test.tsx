@@ -119,6 +119,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
   if (mountedRoot) {
     await act(async () => {
       mountedRoot?.unmount();
@@ -1158,6 +1159,9 @@ describe('Story 2.3 — ModulePaiementCb (Deferred Elements, Garde CGV, TTL, 409
   }
 
   it('blocks payment and ExpressCheckout when CGV unchecked, preserves inputs, displays preorder immediate debit & fiscal mention, handles 409 PRICE_CHANGED, TTL banner, and 25s status polling timeout + manual refresh', async () => {
+    // Start the Date clock at 13:26Z (it keeps ticking) so the fixed 14:35 TTL (13:35Z) stays in the future; timers stay real.
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-11-28T13:26:00.000Z'));
     writeStoredCart({
       items: [{ productId: SAMPLE_CART.items[0]!.productId, quantity: 1 }],
       promoCode: null,
