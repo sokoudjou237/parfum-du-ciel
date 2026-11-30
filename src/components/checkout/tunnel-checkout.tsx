@@ -1,5 +1,10 @@
 'use client';
 
+import {
+  CHECKOUT_RESUME_STORAGE_KEY,
+  parseResumeBuyerJson,
+  type ResumeBuyerFormState,
+} from '@/lib/checkout-resume';
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -92,23 +97,7 @@ function validateClientPostalCode(countryCode: string, postalCode: string): stri
   return null;
 }
 
-interface BuyerFormState {
-  email: string;
-  firstName: string;
-  lastName: string;
-  phone: string;
-  countryCode: string;
-  addressLine1: string;
-  addressLine2: string;
-  postalCode: string;
-  city: string;
-  billingSameAsShipping: boolean;
-  billingFullName: string;
-  billingAddressLine1: string;
-  billingPostalCode: string;
-  billingCity: string;
-  billingCountryCode: string;
-}
+type BuyerFormState = ResumeBuyerFormState;
 
 const INITIAL_BUYER_FORM: BuyerFormState = {
   email: '',
@@ -216,6 +205,22 @@ export function TunnelCheckout({
   const [pendingRateId, setPendingRateId] = React.useState<string | null>(null);
 
   const [form, setForm] = React.useState<BuyerFormState>(INITIAL_BUYER_FORM);
+  React.useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(CHECKOUT_RESUME_STORAGE_KEY);
+      if (raw === null) {
+        return;
+      }
+      window.sessionStorage.removeItem(CHECKOUT_RESUME_STORAGE_KEY);
+      const resumed = parseResumeBuyerJson(raw);
+      if (resumed) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot client-only hydration from sessionStorage
+        setForm(resumed);
+      }
+    } catch {
+      // sessionStorage unavailable
+    }
+  }, []);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({});
   const [relayPointName, setRelayPointName] = React.useState('');
   const [relayPointError, setRelayPointError] = React.useState<string | null>(null);

@@ -34,6 +34,7 @@ import type {
   ProcessPaymentWebhookInput,
   ProcessPaymentWebhookResult,
   PromotionUsageCounts,
+  RecoveryIntentRecord,
   ReleaseCheckoutDraftResult,
   ResolvePaymentIncidentInput,
 } from '@/modules/checkout-orders';
@@ -1262,6 +1263,35 @@ export function createPgCheckoutRepository(): CheckoutRepository {
         expiresAt: row.expiresAt,
         confirmedAt: row.confirmedAt,
         releasedAt: row.releasedAt,
+      };
+    },
+
+    async findRecoveryIntentByTokenHash(
+      recoveryTokenHash: string,
+    ): Promise<RecoveryIntentRecord | null> {
+      const db = getDb();
+      if (!db) {
+        throw new Error('DATABASE_URL is not configured');
+      }
+      const rows = await db
+        .select({
+          status: checkoutIntents.status,
+          itemsSnapshot: checkoutIntents.itemsSnapshotJson,
+          customerSnapshot: checkoutIntents.customerSnapshotJson,
+          promoCode: checkoutIntents.promoCode,
+        })
+        .from(checkoutIntents)
+        .where(eq(checkoutIntents.recoveryTokenHash, recoveryTokenHash))
+        .limit(1);
+      const row = rows[0];
+      if (!row) {
+        return null;
+      }
+      return {
+        status: row.status,
+        itemsSnapshot: row.itemsSnapshot,
+        customerSnapshot: row.customerSnapshot,
+        promoCode: row.promoCode,
       };
     },
   };

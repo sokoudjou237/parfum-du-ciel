@@ -56,6 +56,7 @@ import type {
   ProcessPaymentWebhookInput,
   ProcessPaymentWebhookResult,
   PromotionUsageCounts,
+  RecoveryIntentRecord,
   ResolvePaymentIncidentInput,
 } from './repository';
 import {
@@ -126,11 +127,35 @@ export type {
   InsertPromotionRedemptionRecord,
   InsertStockReservationRecord,
   PromotionUsageCounts,
+  RecoveryIntentRecord,
   ReleaseCheckoutDraftInput,
   ReleaseCheckoutDraftResult,
   ReserveCheckoutIntentInput,
   ReserveCheckoutIntentResult,
 };
+
+export const CHECKOUT_RECOVERY_RATE_LIMIT_MAX = 15;
+export const CHECKOUT_RECOVERY_RATE_LIMIT_WINDOW_SECONDS = 15 * 60;
+
+export interface RecoveryContext {
+  clientIpKey: string;
+  now?: Date;
+}
+
+export type RecoveryIntentResult =
+  | { kind: 'invalid' }
+  | { kind: 'rate_limited' }
+  | { kind: 'error' }
+  | { kind: 'confirmed' }
+  | {
+      kind: 'resumable';
+      firstName: string;
+      items: Array<{ productId: string; quantity: number; title: string }>;
+      promoCode: string | null;
+      customer: CheckoutCustomerSnapshot;
+    };
+
+const RECOVERY_TOKEN_REGEX = /^[0-9a-f]{64}$/;
 
 export const CHECKOUT_INITIATE_RATE_LIMIT_MAX = 15;
 export const CHECKOUT_INITIATE_RATE_LIMIT_WINDOW_SECONDS = 15 * 60;
@@ -168,6 +193,10 @@ export interface CheckoutOrdersModule {
     now?: Date,
   ): Promise<StripeWebhookResult>;
   runExpirationCron(now?: Date): Promise<ExpirationCronResult>;
+  getRecoveryIntent(
+    rawToken: string,
+    context: RecoveryContext,
+  ): Promise<RecoveryIntentResult>;
 }
 
 export interface ExpirationCronCounters {
@@ -1249,6 +1278,58 @@ export function createCheckoutOrdersModule(
           'INTERNAL_ERROR',
           'Impossible de vérifier le statut du paiement pour le moment.',
         );
+      }
+    },
+
+    async getRecoveryIntent(
+      rawToken: string,
+      context: RecoveryContext,
+    ): Promise<RecoveryIntentResult> {
+      const now = context.now ?? new Date();
+      if (!deps.rateLimitStore || !deps.repository.findRecoveryIntentByTokenHash) {
+        console.error('[checkout-orders] recovery dependencies not configured');
+        return { kind: 'error' };
+      }
+
+      try {
+        const rateLimit = await deps.rateLimitStore.consume({
+          key: buildRateLimitKey('checkout-recovery', context.clientIpKey),
+          limit: CHECKOUT_RECOVERY_RATE_LIMIT_MAX,
+          windowSeconds: CHECKOUT_RECOVERY_RATE_LIMIT_WINDOW_SECONDS,
+          now,
+        });
+        if (!rateLimit.allowed) {
+          return { kind: 'rate_limited' };
+        }
+
+        if (typeof rawToken !== 'string' || !RECOVERY_TOKEN_REGEX.test(rawToken)) {
+          return { kind: 'invalid' };
+        }
+
+        const record = await deps.repository.findRecoveryIntentByTokenHash(
+          sha256Hex(rawToken),
+        );
+        if (!record) {
+          return { kind: 'invalid' };
+        }
+        if (isConfirmedStatus(record.status)) {
+          return { kind: 'confirmed' };
+        }
+
+        return {
+          kind: 'resumable',
+          firstName: record.customerSnapshot.firstName,
+          items: record.itemsSnapshot.map((item) => ({
+            productId: item.productId,
+            quantity: item.quantity,
+            title: item.title,
+          })),
+          promoCode: record.promoCode,
+          customer: record.customerSnapshot,
+        };
+      } catch {
+        console.error('[checkout-orders] getRecoveryIntent failed');
+        return { kind: 'error' };
       }
     },
 

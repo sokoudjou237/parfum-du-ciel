@@ -125,6 +125,13 @@ export interface CheckoutIntentStatusRecord {
   releasedAt: Date | null;
 }
 
+export interface RecoveryIntentRecord {
+  status: CheckoutIntentStatus;
+  itemsSnapshot: CheckoutIntentItemSnapshot[];
+  customerSnapshot: CheckoutCustomerSnapshot;
+  promoCode: string | null;
+}
+
 export interface CheckoutRepository {
   withTransaction<T>(
     fn: (tx: CheckoutReservationTransactionContext) => Promise<T>,
@@ -159,6 +166,9 @@ export interface CheckoutRepository {
     createdBefore: Date;
     limit: number;
   }): Promise<OpenRefundIncidentRecord[]>;
+  findRecoveryIntentByTokenHash?(
+    recoveryTokenHash: string,
+  ): Promise<RecoveryIntentRecord | null>;
   findLatestCheckoutIntentBySession?(params: {
     sessionTokenHash: string;
     checkoutIntentId?: string | null;
