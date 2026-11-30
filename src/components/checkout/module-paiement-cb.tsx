@@ -14,6 +14,7 @@ import type {
   StripeElements,
   StripeExpressCheckoutElementClickEvent,
   StripeExpressCheckoutElementConfirmEvent,
+  StripeExpressCheckoutElementReadyEvent,
 } from '@stripe/stripe-js';
 import { Clock, Lock, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -251,6 +252,8 @@ function ModulePaiementCbInner({
   hasStripeElements,
 }: InnerModuleProps) {
   const [cgvAccepted, setCgvAccepted] = React.useState(false);
+  // null = Stripe n'a pas encore indiqué si Apple Pay / Google Pay sont proposables sur cet appareil.
+  const [walletsAvailable, setWalletsAvailable] = React.useState<boolean | null>(null);
   const [cgvError, setCgvError] = React.useState<string | null>(null);
   const [paymentError, setPaymentError] = React.useState<string | null>(null);
   const [paymentErrorSeq, setPaymentErrorSeq] = React.useState(0);
@@ -732,6 +735,11 @@ function ModulePaiementCbInner({
     await initiateAndConfirmPayment('card_form');
   };
 
+  const handleExpressReady = (event: StripeExpressCheckoutElementReadyEvent) => {
+    const methods = event.availablePaymentMethods;
+    setWalletsAvailable(Boolean(methods && (methods.applePay || methods.googlePay)));
+  };
+
   const handleExpressClick = (event: StripeExpressCheckoutElementClickEvent) => {
     if (!cgvAccepted) {
       requireCgvAcceptance();
@@ -929,28 +937,70 @@ function ModulePaiementCbInner({
 
             {hasStripeElements ? (
               <div className="space-y-3" data-stripe-elements-container="true">
-                {cgvAccepted ? (
-                  <div data-express-checkout-wrapper="true">
-                    <ExpressCheckoutElement
-                      options={{
-                        wallets: {
-                          applePay: 'auto',
-                          googlePay: 'auto',
-                        },
-                      }}
-                      onClick={handleExpressClick}
-                      onConfirm={(event) => void handleExpressConfirm(event)}
-                    />
-                  </div>
-                ) : (
-                  <p
-                    data-express-checkout-locked="true"
-                    className="rounded-[8px] border border-[#E4E2DD] bg-[#FFFFFF] px-3 py-2 text-xs text-[#52525B]"
+                {/* Ne jamais démonter l'ExpressCheckoutElement (elements.submit() du groupe) : on le masque en CSS. */}
+                <section
+                  data-express-section="true"
+                  aria-label="Paiement express Apple Pay et Google Pay"
+                  hidden={walletsAvailable === false}
+                  className="space-y-2 rounded-[12px] border border-[#7E5E16]/40 bg-[#FFFFFF] p-3"
+                >
+                  {walletsAvailable === true || !cgvAccepted ? (
+                    <p
+                      data-express-heading="true"
+                      className="text-xs font-semibold uppercase tracking-wide text-[#7E5E16]"
+                    >
+                      Paiement express · Apple Pay et Google Pay
+                    </p>
+                  ) : null}
+                  {cgvAccepted ? (
+                    <div data-express-checkout-wrapper="true">
+                      <ExpressCheckoutElement
+                        options={{
+                          buttonHeight: 48,
+                          buttonTheme: { applePay: 'black', googlePay: 'black' },
+                          buttonType: { applePay: 'plain', googlePay: 'plain' },
+                          layout: { maxColumns: 1, overflow: 'never' },
+                          paymentMethodOrder: ['apple_pay', 'google_pay'],
+                          wallets: {
+                            applePay: 'auto',
+                            googlePay: 'auto',
+                          },
+                        }}
+                        onReady={handleExpressReady}
+                        onClick={handleExpressClick}
+                        onConfirm={(event) => void handleExpressConfirm(event)}
+                      />
+                      {walletsAvailable === true ? (
+                        <p
+                          data-express-caption="true"
+                          className="mt-2 text-xs text-[#52525B]"
+                        >
+                          Règlement immédiat · commande avec obligation de paiement.
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <p
+                      data-express-checkout-locked="true"
+                      className="rounded-[8px] border border-[#E4E2DD] bg-[#FAF9F7] px-3 py-2 text-xs text-[#52525B]"
+                    >
+                      Acceptez les CGV ci-dessus pour activer le règlement par carte,
+                      Apple Pay ou Google Pay.
+                    </p>
+                  )}
+                </section>
+
+                {walletsAvailable !== false ? (
+                  <div
+                    data-express-separator="true"
+                    role="separator"
+                    className="flex items-center gap-3 text-xs text-[#52525B]"
                   >
-                    Acceptez les CGV ci-dessus pour activer le règlement par carte,
-                    Apple Pay ou Google Pay.
-                  </p>
-                )}
+                    <span className="h-px flex-1 bg-[#E4E2DD]" aria-hidden="true" />
+                    <span>ou payer par carte bancaire</span>
+                    <span className="h-px flex-1 bg-[#E4E2DD]" aria-hidden="true" />
+                  </div>
+                ) : null}
 
                 <PaymentElement
                   options={{

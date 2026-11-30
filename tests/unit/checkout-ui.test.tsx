@@ -39,6 +39,8 @@ const mockLoadStripe = vi.fn(async () => ({
 }));
 let mockReturnNullStripeAndElements = false;
 let lastExpressProps: {
+  options?: Record<string, unknown>;
+  onReady?: (event: { availablePaymentMethods: Record<string, boolean> | undefined }) => void;
   onClick?: (event: { resolve: () => void; reject: () => void }) => void;
   onConfirm?: (event: { paymentFailed: (payload?: unknown) => void }) => void;
 } = {};
@@ -68,6 +70,8 @@ vi.mock('@stripe/react-stripe-js', () => ({
     </div>
   ),
   ExpressCheckoutElement: (props: {
+    options?: Record<string, unknown>;
+    onReady?: (event: { availablePaymentMethods: Record<string, boolean> | undefined }) => void;
     onClick?: (event: { resolve: () => void; reject: () => void }) => void;
     onConfirm?: (event: { paymentFailed: (payload?: unknown) => void }) => void;
   }) => {
@@ -1448,12 +1452,48 @@ describe('Story 2.3 — ModulePaiementCb (Deferred Elements, Garde CGV, TTL, 409
       'Formulaire sécurisé de paiement par carte bancaire',
     );
 
-    // ExpressCheckout blocked until CGV checked
+    // ExpressCheckout blocked until CGV checked, but the Apple Pay / Google Pay section is already prominent
     expect(root.querySelector('[data-mock-express-checkout="true"]')).toBeNull();
+    expect(root.querySelector('[data-express-heading="true"]')?.textContent).toContain(
+      'Apple Pay et Google Pay',
+    );
+    expect(root.querySelector('[data-express-checkout-locked="true"]')).not.toBeNull();
+    expect(root.querySelector('[data-express-separator="true"]')).not.toBeNull();
     await act(async () => {
       (root.querySelector('[data-cgv-checkbox="true"]') as HTMLInputElement).click();
     });
     expect(root.querySelector('[data-mock-express-checkout="true"]')).not.toBeNull();
+
+    // Wallets are stacked full width, Apple Pay first, with an explicit payment-obligation caption once available
+    const expressOptions = lastExpressProps.options as {
+      layout?: { maxColumns?: number };
+      paymentMethodOrder?: string[];
+      buttonHeight?: number;
+    };
+    expect(expressOptions.layout?.maxColumns).toBe(1);
+    expect(expressOptions.paymentMethodOrder).toEqual(['apple_pay', 'google_pay']);
+    expect(expressOptions.buttonHeight).toBeGreaterThanOrEqual(44);
+    await act(async () => {
+      lastExpressProps.onReady?.({ availablePaymentMethods: { applePay: true, googlePay: false } });
+    });
+    expect(root.querySelector('[data-express-heading="true"]')).not.toBeNull();
+    expect(root.querySelector('[data-express-caption="true"]')?.textContent).toContain(
+      'obligation de paiement',
+    );
+    expect(root.querySelector('[data-express-separator="true"]')).not.toBeNull();
+
+    // No wallet on this device -> section hidden (element stays mounted for elements.submit()) and separator removed
+    await act(async () => {
+      lastExpressProps.onReady?.({ availablePaymentMethods: undefined });
+    });
+    expect(root.querySelector('[data-express-section="true"]')?.hasAttribute('hidden')).toBe(true);
+    expect(root.querySelector('[data-mock-express-checkout="true"]')).not.toBeNull();
+    expect(root.querySelector('[data-express-separator="true"]')).toBeNull();
+    expect(root.querySelector('[data-mock-payment-element="true"]')).not.toBeNull();
+    await act(async () => {
+      lastExpressProps.onReady?.({ availablePaymentMethods: { applePay: false, googlePay: true } });
+    });
+    expect(root.querySelector('[data-express-section="true"]')?.hasAttribute('hidden')).toBe(false);
 
     // 3DS2 failure focuses #B91C1C payment error alert
     mockConfirmPayment.mockResolvedValueOnce({
