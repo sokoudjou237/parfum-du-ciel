@@ -1,10 +1,11 @@
-import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import {
   categories,
   checkoutIntents,
   orderItems,
   orders,
   paymentIncidents,
+  rateLimits,
   productCategories,
   productImages,
   products,
@@ -24,6 +25,8 @@ import { resolveMediaUrl } from '@/lib/media-url';
 import type {
   CheckoutIntentStatusRecord,
   CheckoutRepository,
+  ExpiredCheckoutIntentRecord,
+  OpenRefundIncidentRecord,
   CheckoutReservationTransactionContext,
   InsertCheckoutIntentRecord,
   InsertPromotionRedemptionRecord,
@@ -39,7 +42,7 @@ import type {
   PromotionWithTargetsRecord,
   ShippingZoneWithRatesRecord,
 } from '@/modules/pricing-shipping';
-import { getDb } from './index';
+import { getDb, getPgClient } from './index';
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -930,6 +933,167 @@ export function createPgCheckoutRepository(): CheckoutRepository {
           })
           .where(eq(paymentIncidents.id, input.incidentId));
       });
+    },
+
+    async runWithCronLock<T>(
+      fn: () => Promise<T>,
+    ): Promise<{ acquired: boolean; value?: T }> {
+      const client = getPgClient();
+      if (!client) {
+        throw new Error('DATABASE_URL is not configured');
+      }
+      // Session-level advisory lock: acquire and release on the same reserved connection.
+      const reserved = await client.reserve();
+      try {
+        const rows = await reserved`
+          SELECT pg_try_advisory_lock(hashtext('cron_expire_reservations')) AS locked
+        `;
+        if (rows[0]?.locked !== true) {
+          return { acquired: false };
+        }
+        try {
+          return { acquired: true, value: await fn() };
+        } finally {
+          try {
+            await reserved`
+              SELECT pg_advisory_unlock(hashtext('cron_expire_reservations'))
+            `;
+          } catch {
+            console.error('[checkout-orders] cron advisory unlock failed');
+            try {
+              await reserved`SELECT pg_advisory_unlock_all()`;
+            } catch {
+              console.error('[checkout-orders] cron advisory unlock_all failed');
+            }
+          }
+        }
+      } finally {
+        reserved.release();
+      }
+    },
+
+    async expireDueCheckoutIntents(params: {
+      now: Date;
+      limit: number;
+    }): Promise<ExpiredCheckoutIntentRecord[]> {
+      const db = getDb();
+      if (!db) {
+        throw new Error('DATABASE_URL is not configured');
+      }
+      const { now } = params;
+      return db.transaction(async (tx) => {
+        const due = await tx
+          .select({
+            id: checkoutIntents.id,
+            paymentIntentId: checkoutIntents.paymentIntentId,
+          })
+          .from(checkoutIntents)
+          .where(
+            and(
+              inArray(checkoutIntents.status, ['INITIATED', 'PAYMENT_CREATED']),
+              lte(checkoutIntents.expiresAt, now),
+            ),
+          )
+          .orderBy(asc(checkoutIntents.expiresAt))
+          .limit(params.limit)
+          .for('update', { skipLocked: true });
+        if (due.length === 0) {
+          return [];
+        }
+        const ids = due.map((row) => row.id);
+        await tx
+          .update(stockReservations)
+          .set({ status: 'EXPIRED', updatedAt: now })
+          .where(
+            and(
+              inArray(stockReservations.checkoutIntentId, ids),
+              eq(stockReservations.status, 'RESERVED'),
+            ),
+          );
+        await tx
+          .update(promotionRedemptions)
+          .set({ status: 'EXPIRED', updatedAt: now })
+          .where(
+            and(
+              inArray(promotionRedemptions.checkoutIntentId, ids),
+              eq(promotionRedemptions.status, 'RESERVED'),
+            ),
+          );
+        await tx
+          .update(checkoutIntents)
+          .set({ status: 'EXPIRED', updatedAt: now })
+          .where(inArray(checkoutIntents.id, ids));
+        return due;
+      });
+    },
+
+    async purgeEphemeralData(params: {
+      now: Date;
+      intentsCreatedBefore: Date;
+    }): Promise<{ purgedRateLimits: number; purgedIntents: number }> {
+      const db = getDb();
+      if (!db) {
+        throw new Error('DATABASE_URL is not configured');
+      }
+      const limits = await db
+        .delete(rateLimits)
+        .where(lte(rateLimits.expiresAt, params.now))
+        .returning({ key: rateLimits.key });
+      const intents = await db
+        .delete(checkoutIntents)
+        .where(
+          and(
+            inArray(checkoutIntents.status, ['INITIATED', 'EXPIRED', 'RELEASED']),
+            lte(checkoutIntents.createdAt, params.intentsCreatedBefore),
+          ),
+        )
+        .returning({ id: checkoutIntents.id });
+      return { purgedRateLimits: limits.length, purgedIntents: intents.length };
+    },
+
+    async listOpenRefundIncidents(params: {
+      createdBefore: Date;
+      limit: number;
+    }): Promise<OpenRefundIncidentRecord[]> {
+      const db = getDb();
+      if (!db) {
+        throw new Error('DATABASE_URL is not configured');
+      }
+      const rows = await db
+        .select({
+          id: paymentIncidents.id,
+          paymentIntentId: paymentIncidents.paymentIntentId,
+          details: paymentIncidents.details,
+        })
+        .from(paymentIncidents)
+        .where(
+          and(
+            eq(paymentIncidents.status, 'OPEN'),
+            inArray(paymentIncidents.kind, ['REFUND_PENDING', 'REFUND_FAILED']),
+            lte(paymentIncidents.createdAt, params.createdBefore),
+          ),
+        )
+        .orderBy(asc(paymentIncidents.createdAt))
+        .limit(params.limit);
+      const result: OpenRefundIncidentRecord[] = [];
+      for (const row of rows) {
+        const amountCents = row.details?.amountCents;
+        const idempotencyKey = row.details?.idempotencyKey;
+        if (
+          !row.paymentIntentId ||
+          typeof amountCents !== 'number' ||
+          typeof idempotencyKey !== 'string'
+        ) {
+          continue;
+        }
+        result.push({
+          incidentId: row.id,
+          paymentIntentId: row.paymentIntentId,
+          amountCents,
+          idempotencyKey,
+        });
+      }
+      return result;
     },
 
     async attachPaymentIntent(params: {

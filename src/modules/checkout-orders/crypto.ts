@@ -192,3 +192,23 @@ export function generateTrackingToken(): { rawToken: string; tokenHash: string }
   const rawToken = randomBytes(32).toString('hex');
   return { rawToken, tokenHash: sha256Hex(rawToken) };
 }
+
+/**
+ * Constant-time check of `Authorization: Bearer <secret>`; both sides are hashed
+ * with SHA-256 so lengths always match for `timingSafeEqual`.
+ */
+export function verifyCronSecret(
+  authorizationHeader: string | null | undefined,
+  expectedSecret: string,
+): boolean {
+  if (!authorizationHeader || expectedSecret.length === 0) {
+    return false;
+  }
+  const match = /^Bearer (.+)$/.exec(authorizationHeader.trim());
+  if (!match) {
+    return false;
+  }
+  const provided = createHash('sha256').update(match[1]!, 'utf8').digest();
+  const expected = createHash('sha256').update(expectedSecret, 'utf8').digest();
+  return timingSafeEqual(provided, expected);
+}

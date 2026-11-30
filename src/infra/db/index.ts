@@ -52,6 +52,11 @@ export function getDb(): DbClient | null {
   return state.drizzleDb;
 }
 
+/** Raw postgres-js client (same pool as `getDb`), used for session-scoped advisory locks. */
+export function getPgClient(): ReturnType<typeof postgres> | null {
+  return getDb() ? (globalForDb.__pdcDbState?.pgClient ?? null) : null;
+}
+
 /**
  * Executes a bounded `SELECT 1` probe against PostgreSQL without leaking SQL traces.
  */

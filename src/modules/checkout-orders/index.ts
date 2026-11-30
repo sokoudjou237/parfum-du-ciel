@@ -38,6 +38,7 @@ import {
   sha256Hex,
   signCheckoutSessionCookie,
   verifyCheckoutSessionCookie,
+  verifyCronSecret,
   type CheckoutSessionCookiePayload,
 } from './crypto';
 import type {
@@ -50,6 +51,8 @@ import type {
   PaymentWebhookAction,
   PaymentWebhookOutcome,
   PaymentWebhookRefund,
+  ExpiredCheckoutIntentRecord,
+  OpenRefundIncidentRecord,
   ProcessPaymentWebhookInput,
   ProcessPaymentWebhookResult,
   PromotionUsageCounts,
@@ -95,6 +98,7 @@ export {
   sha256Hex,
   signCheckoutSessionCookie,
   verifyCheckoutSessionCookie,
+  verifyCronSecret,
 };
 
 export type {
@@ -103,6 +107,8 @@ export type {
   ProcessPaymentWebhookInput,
   ProcessPaymentWebhookResult,
   PaymentWebhookRefund,
+  ExpiredCheckoutIntentRecord,
+  OpenRefundIncidentRecord,
   ResolvePaymentIncidentInput,
   CheckoutCustomerInput,
   CheckoutErrorDetails,
@@ -161,7 +167,27 @@ export interface CheckoutOrdersModule {
     signatureHeader: string | null,
     now?: Date,
   ): Promise<StripeWebhookResult>;
+  runExpirationCron(now?: Date): Promise<ExpirationCronResult>;
 }
+
+export interface ExpirationCronCounters {
+  expiredIntents: number;
+  cancelFailures: number;
+  purgedRateLimits: number;
+  purgedIntents: number;
+  refundsRetried: number;
+}
+
+export type ExpirationCronResult =
+  | ({ ok: true; skipped: false } & ExpirationCronCounters)
+  | { ok: true; skipped: true }
+  | { ok: false; code: 'INTERNAL_ERROR' };
+
+export const CRON_EXPIRATION_BATCH_SIZE = 100;
+export const CRON_EXPIRATION_MAX_BATCHES = 5;
+export const CRON_INTENT_RETENTION_MS = 30 * 24 * 60 * 60 * 1_000;
+export const CRON_REFUND_MIN_AGE_MS = 2 * 60 * 1_000;
+export const CRON_REFUND_MAX_PER_RUN = 20;
 
 export type StripeWebhookResult =
   | { ok: true; handled: boolean; duplicate: boolean; outcome: PaymentWebhookOutcome | 'UNHANDLED_TYPE' }
@@ -1223,6 +1249,87 @@ export function createCheckoutOrdersModule(
           'INTERNAL_ERROR',
           'Impossible de vérifier le statut du paiement pour le moment.',
         );
+      }
+    },
+
+    async runExpirationCron(now: Date = new Date()): Promise<ExpirationCronResult> {
+      const repo = deps.repository;
+      if (
+        !repo.runWithCronLock ||
+        !repo.expireDueCheckoutIntents ||
+        !repo.purgeEphemeralData ||
+        !repo.listOpenRefundIncidents ||
+        !deps.paymentProvider
+      ) {
+        console.error('[checkout-orders] cron is not configured');
+        return { ok: false, code: 'INTERNAL_ERROR' };
+      }
+      const provider = deps.paymentProvider;
+      try {
+        const locked = await repo.runWithCronLock(async () => {
+          const counters: ExpirationCronCounters = {
+            expiredIntents: 0,
+            cancelFailures: 0,
+            purgedRateLimits: 0,
+            purgedIntents: 0,
+            refundsRetried: 0,
+          };
+
+          for (let batch = 0; batch < CRON_EXPIRATION_MAX_BATCHES; batch += 1) {
+            // Expiration is committed before any Stripe call.
+            const expired = await repo.expireDueCheckoutIntents!({
+              now,
+              limit: CRON_EXPIRATION_BATCH_SIZE,
+            });
+            counters.expiredIntents += expired.length;
+            for (const intent of expired) {
+              if (!intent.paymentIntentId) {
+                continue;
+              }
+              try {
+                await provider.cancelIntent(intent.paymentIntentId);
+              } catch {
+                counters.cancelFailures += 1;
+                console.error('[checkout-orders] cron: payment intent cancel failed');
+              }
+            }
+            if (expired.length < CRON_EXPIRATION_BATCH_SIZE) {
+              break;
+            }
+          }
+
+          const purged = await repo.purgeEphemeralData!({
+            now,
+            intentsCreatedBefore: new Date(now.getTime() - CRON_INTENT_RETENTION_MS),
+          });
+          counters.purgedRateLimits = purged.purgedRateLimits;
+          counters.purgedIntents = purged.purgedIntents;
+
+          const incidents = await repo.listOpenRefundIncidents!({
+            createdBefore: new Date(now.getTime() - CRON_REFUND_MIN_AGE_MS),
+            limit: CRON_REFUND_MAX_PER_RUN,
+          });
+          for (const incident of incidents) {
+            counters.refundsRetried += 1;
+            await runPostCommitRefund(
+              {
+                paymentIntentId: incident.paymentIntentId,
+                amountCents: incident.amountCents,
+                idempotencyKey: incident.idempotencyKey,
+                incidentId: incident.incidentId,
+              },
+              now,
+            );
+          }
+          return counters;
+        });
+        if (!locked.acquired || !locked.value) {
+          return { ok: true, skipped: true };
+        }
+        return { ok: true, skipped: false, ...locked.value };
+      } catch {
+        console.error('[checkout-orders] cron failed');
+        return { ok: false, code: 'INTERNAL_ERROR' };
       }
     },
 

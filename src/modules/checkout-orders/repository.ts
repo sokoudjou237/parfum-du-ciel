@@ -146,6 +146,19 @@ export interface CheckoutRepository {
     input: ProcessPaymentWebhookInput,
   ): Promise<ProcessPaymentWebhookResult>;
   resolvePaymentIncident?(input: ResolvePaymentIncidentInput): Promise<void>;
+  runWithCronLock?<T>(fn: () => Promise<T>): Promise<{ acquired: boolean; value?: T }>;
+  expireDueCheckoutIntents?(params: {
+    now: Date;
+    limit: number;
+  }): Promise<ExpiredCheckoutIntentRecord[]>;
+  purgeEphemeralData?(params: {
+    now: Date;
+    intentsCreatedBefore: Date;
+  }): Promise<{ purgedRateLimits: number; purgedIntents: number }>;
+  listOpenRefundIncidents?(params: {
+    createdBefore: Date;
+    limit: number;
+  }): Promise<OpenRefundIncidentRecord[]>;
   findLatestCheckoutIntentBySession?(params: {
     sessionTokenHash: string;
     checkoutIntentId?: string | null;
@@ -199,4 +212,16 @@ export interface ResolvePaymentIncidentInput {
   kind?: string;
   details?: Record<string, unknown>;
   now: Date;
+}
+
+export interface ExpiredCheckoutIntentRecord {
+  id: string;
+  paymentIntentId: string | null;
+}
+
+export interface OpenRefundIncidentRecord {
+  incidentId: string;
+  paymentIntentId: string;
+  amountCents: number;
+  idempotencyKey: string;
 }
