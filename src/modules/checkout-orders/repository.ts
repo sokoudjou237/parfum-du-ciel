@@ -247,6 +247,16 @@ export interface ProcessPaymentWebhookResult {
   orderId?: string;
   orderNumber?: string;
   refund?: PaymentWebhookRefund;
+  /** Products whose active pool crossed the low-stock threshold downwards in this confirmation. */
+  lowStock?: LowStockCrossing[];
+}
+
+export interface LowStockCrossing {
+  productId: string;
+  title: string;
+  pool: ProductSaleMode;
+  remaining: number;
+  threshold: number;
 }
 
 export interface PaymentWebhookRefund {

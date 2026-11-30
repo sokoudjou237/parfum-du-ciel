@@ -6,6 +6,17 @@ import {
   AutoRefundEmail,
 } from '@/emails/auto-refund';
 import {
+  LowStockAlertEmail,
+  lowStockAlertSubject,
+  type LowStockAlertItem,
+} from '@/emails/low-stock-alert';
+import {
+  NewOrderAlertEmail,
+  newOrderAlertSubject,
+  type NewOrderAlertKind,
+  type NewOrderAlertLine,
+} from '@/emails/new-order-alert';
+import {
   OrderConfirmationEmail,
   orderConfirmationSubject,
   type OrderConfirmationLine,
@@ -15,7 +26,7 @@ import type { EmailSender } from '@/ports';
 import type { EmailLogRepository } from './repository';
 
 export type { EmailLogRepository, ClaimEmailLogInput } from './repository';
-export type { OrderConfirmationLine };
+export type { OrderConfirmationLine, LowStockAlertItem, NewOrderAlertKind, NewOrderAlertLine };
 
 export interface OrderConfirmationNotification {
   orderId: string;
@@ -54,7 +65,26 @@ export interface AutoRefundNotification {
   refundedCents: number;
 }
 
+export interface NewOrderAlertNotification {
+  orderId: string;
+  orderNumber: string;
+  to: string;
+  kind: NewOrderAlertKind;
+  lines: NewOrderAlertLine[];
+  totalTtcCents: number;
+  shippingZoneLabel: string;
+}
+
+export interface LowStockAlertNotification {
+  orderId: string;
+  orderNumber: string;
+  to: string;
+  items: LowStockAlertItem[];
+}
+
 export interface NotificationsModule {
+  sendNewOrderAlert(input: NewOrderAlertNotification, now?: Date): Promise<void>;
+  sendLowStockAlert(input: LowStockAlertNotification, now?: Date): Promise<void>;
   sendOrderConfirmation(input: OrderConfirmationNotification, now?: Date): Promise<void>;
   sendPaymentFailedOrExpired(input: PaymentFailedNotification, now?: Date): Promise<void>;
   sendAutoRefund(input: AutoRefundNotification, now?: Date): Promise<void>;
@@ -209,6 +239,48 @@ export function createNotificationsModule(deps: NotificationsModuleDeps): Notifi
             createElement(AutoRefundEmail, {
               firstName: input.firstName,
               refundedCents: input.refundedCents,
+            }),
+          ),
+      });
+    },
+
+    async sendNewOrderAlert(input, now = new Date()) {
+      await sendOnce({
+        type: 'NEW_ORDER_ALERT',
+        relatedId: input.orderId,
+        to: input.to,
+        now,
+        tag: 'new_order_alert',
+        build: () =>
+          renderEmail(
+            newOrderAlertSubject(input.orderNumber),
+            createElement(NewOrderAlertEmail, {
+              orderNumber: input.orderNumber,
+              kind: input.kind,
+              lines: input.lines,
+              totalTtcCents: input.totalTtcCents,
+              shippingZoneLabel: input.shippingZoneLabel,
+            }),
+          ),
+      });
+    },
+
+    async sendLowStockAlert(input, now = new Date()) {
+      if (input.items.length === 0) {
+        return;
+      }
+      await sendOnce({
+        type: 'LOW_STOCK_ALERT',
+        relatedId: input.orderId,
+        to: input.to,
+        now,
+        tag: 'low_stock_alert',
+        build: () =>
+          renderEmail(
+            lowStockAlertSubject(input.items.length),
+            createElement(LowStockAlertEmail, {
+              orderNumber: input.orderNumber,
+              items: input.items,
             }),
           ),
       });

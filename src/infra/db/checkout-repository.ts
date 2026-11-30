@@ -33,6 +33,7 @@ import type {
   InsertStockReservationRecord,
   IntentEmailRecord,
   OrderEmailRecord,
+  LowStockCrossing,
   ProcessPaymentWebhookInput,
   ProcessPaymentWebhookResult,
   PromotionUsageCounts,
@@ -187,6 +188,8 @@ async function processPaymentWebhookInTx(
       ? await tx
           .select({
             id: products.id,
+            title: products.title,
+            lowStockThreshold: products.lowStockThreshold,
             stockQuantity: products.stockQuantity,
             preorderSoldCount: products.preorderSoldCount,
             preorderQuota: products.preorderQuota,
@@ -383,6 +386,47 @@ async function processPaymentWebhookInTx(
     };
   }
 
+  const lowStock: LowStockCrossing[] = [];
+  const poolAvailable = (
+    product: { stockQuantity: number; preorderQuota: number; preorderSoldCount: number },
+    pool: 'CLASSIC' | 'PREORDER',
+  ): number =>
+    pool === 'CLASSIC'
+      ? product.stockQuantity
+      : Math.max(0, product.preorderQuota - product.preorderSoldCount);
+  // Same product and pool on several reservation rows: crossing is evaluated once per pool.
+  const crossingTotals = new Map<string, number>();
+  for (const reservation of reservations) {
+    const key = `${reservation.productId}:${reservation.reservedPool}`;
+    crossingTotals.set(key, (crossingTotals.get(key) ?? 0) + reservation.quantity);
+  }
+  for (const [key, quantity] of [...crossingTotals].sort(([a], [b]) => a.localeCompare(b))) {
+    const [productId, pool] = key.split(':') as [string, 'CLASSIC' | 'PREORDER'];
+    const product = productById.get(productId);
+    if (!product) {
+      continue;
+    }
+    const previousAvailable = poolAvailable(product, pool);
+    const nextAvailable = poolAvailable(
+      pool === 'CLASSIC'
+        ? { ...product, stockQuantity: product.stockQuantity - quantity }
+        : { ...product, preorderSoldCount: product.preorderSoldCount + quantity },
+      pool,
+    );
+    if (
+      previousAvailable > product.lowStockThreshold &&
+      nextAvailable <= product.lowStockThreshold
+    ) {
+      lowStock.push({
+        productId,
+        title: product.title,
+        pool,
+        remaining: nextAvailable,
+        threshold: product.lowStockThreshold,
+      });
+    }
+  }
+
   for (const reservation of [...reservations].sort((a, b) =>
     a.productId.localeCompare(b.productId),
   )) {
@@ -514,6 +558,7 @@ async function processPaymentWebhookInTx(
     orderId: order.id,
     orderNumber: order.orderNumber,
     checkoutIntentId: intent.id,
+    ...(lowStock.length > 0 ? { lowStock } : {}),
   };
 }
 

@@ -57,6 +57,7 @@ import type {
   IntentEmailRecord,
   OpenRefundIncidentRecord,
   OrderEmailRecord,
+  LowStockCrossing,
   ProcessPaymentWebhookInput,
   ProcessPaymentWebhookResult,
   PromotionUsageCounts,
@@ -108,6 +109,7 @@ export {
 };
 
 export type {
+  LowStockCrossing,
   PaymentWebhookAction,
   PaymentWebhookOutcome,
   ProcessPaymentWebhookInput,
@@ -1016,6 +1018,74 @@ export function createCheckoutOrdersModule(
     }
   }
 
+  async function notifyAdminAlerts(
+    orderId: string,
+    lowStock: LowStockCrossing[],
+    now: Date,
+  ): Promise<void> {
+    try {
+      if (!deps.notifications || !deps.repository.findOrderEmailData) {
+        return;
+      }
+      const adminEmail = ((await deps.getStoreSettings()).adminAlertEmail ?? '').trim();
+      if (!adminEmail) {
+        console.error(`[checkout-orders] admin alerts skipped: no alert email configured (${orderId})`);
+        return;
+      }
+      const order = await deps.repository.findOrderEmailData(orderId);
+      if (!order) {
+        return;
+      }
+      const preorderLines = order.lines.filter((line) => line.reservedPool === 'PREORDER').length;
+      const kind =
+        preorderLines === 0 ? 'CLASSIC' : preorderLines === order.lines.length ? 'PREORDER' : 'MIXED';
+      try {
+        await deps.notifications.sendNewOrderAlert(
+          {
+            orderId: order.orderId,
+            orderNumber: order.orderNumber,
+            to: adminEmail,
+            kind,
+            lines: order.lines.map((line) => ({
+              title: line.title,
+              quantity: line.quantity,
+              lineTotalCents: line.lineTotalCents,
+              isPreorder: line.reservedPool === 'PREORDER',
+            })),
+            totalTtcCents: order.totalTtcCents,
+            shippingZoneLabel: order.shippingLabel,
+          },
+          now,
+        );
+      } catch {
+        console.error(`[checkout-orders] new order alert email failed (${orderId})`);
+      }
+      if (lowStock.length > 0) {
+        try {
+          await deps.notifications.sendLowStockAlert(
+            {
+              orderId: order.orderId,
+              orderNumber: order.orderNumber,
+              to: adminEmail,
+              items: lowStock.map((item) => ({
+                productId: item.productId,
+                title: item.title,
+                pool: item.pool,
+                remaining: item.remaining,
+                threshold: item.threshold,
+              })),
+            },
+            now,
+          );
+        } catch {
+          console.error(`[checkout-orders] low stock alert email failed (${orderId})`);
+        }
+      }
+    } catch {
+      console.error(`[checkout-orders] admin alert emails failed (${orderId})`);
+    }
+  }
+
   async function notifyPaymentFailed(
     checkoutIntentId: string,
     reason: 'FAILED' | 'EXPIRED',
@@ -1650,6 +1720,7 @@ export function createCheckoutOrdersModule(
         ) {
           await recordStripeReceipt(result.orderId, event.paymentIntentId);
           await notifyOrderConfirmation(result.orderId, now);
+          await notifyAdminAlerts(result.orderId, result.lowStock ?? [], now);
         }
         if (result.outcome === 'RELEASED' && result.checkoutIntentId) {
           await notifyPaymentFailed(result.checkoutIntentId, 'FAILED', now);

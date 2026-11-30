@@ -196,6 +196,60 @@ describe('notifications module', () => {
     errors.mockRestore();
   });
 
+  it('renders the admin new-order alert without any PII and sends it once', async () => {
+    const { repo, rows } = memoryLogRepo();
+    const sender = fakeSender();
+    const mod = createNotificationsModule({ repository: repo, emailSender: sender });
+    const input = {
+      orderId: randomUUID(),
+      orderNumber: 'CMD-2026-ABCDEFGHJK',
+      to: 'admin@boutique.fr',
+      kind: 'MIXED' as const,
+      lines: [
+        { title: 'Oud Royal', quantity: 2, lineTotalCents: 5000, isPreorder: true },
+        { title: 'Ambre', quantity: 1, lineTotalCents: 2500, isPreorder: false },
+      ],
+      totalTtcCents: 7500,
+      shippingZoneLabel: 'Retrait Toulouse',
+    };
+    await mod.sendNewOrderAlert(input);
+    await mod.sendNewOrderAlert(input);
+    expect(sender.send).toHaveBeenCalledTimes(1);
+    const sent = sender.send.mock.calls[0]![0] as SendEmailInput;
+    expect(sent.to).toBe('admin@boutique.fr');
+    expect(sent.subject).toContain('CMD-2026-ABCDEFGHJK');
+    for (const needle of ['CMD-2026-ABCDEFGHJK', 'mixte', 'Oud Royal', 'Ambre', 'Retrait Toulouse']) {
+      expect(sent.text).toContain(needle);
+    }
+    expect(sent.text).not.toMatch(/@exemple|Dupont|rue de/);
+    expect(rows.get(`NEW_ORDER_ALERT:${input.orderId}`)).toMatchObject({ status: 'SENT' });
+  });
+
+  it('renders one low-stock alert listing every product that crossed the threshold', async () => {
+    const { repo, rows } = memoryLogRepo();
+    const sender = fakeSender();
+    const mod = createNotificationsModule({ repository: repo, emailSender: sender });
+    const input = {
+      orderId: randomUUID(),
+      orderNumber: 'CMD-2026-ABCDEFGHJK',
+      to: 'admin@boutique.fr',
+      items: [
+        { productId: 'p1', title: 'Oud Royal', pool: 'CLASSIC' as const, remaining: 3, threshold: 3 },
+        { productId: 'p2', title: 'Ambre', pool: 'PREORDER' as const, remaining: 2, threshold: 3 },
+      ],
+    };
+    await mod.sendLowStockAlert(input);
+    await mod.sendLowStockAlert(input);
+    expect(sender.send).toHaveBeenCalledTimes(1);
+    const sent = sender.send.mock.calls[0]![0] as SendEmailInput;
+    for (const needle of ['Oud Royal', 'Ambre', 'quota précommande restant', 'stock restant']) {
+      expect(sent.text).toContain(needle);
+    }
+    expect(rows.get(`LOW_STOCK_ALERT:${input.orderId}`)).toMatchObject({ status: 'SENT' });
+    await mod.sendLowStockAlert({ ...input, orderId: randomUUID(), items: [] });
+    expect(sender.send).toHaveBeenCalledTimes(1);
+  });
+
   it('renders failed/expired and auto-refund emails', async () => {
     const { repo } = memoryLogRepo();
     const sender = fakeSender();
@@ -243,6 +297,8 @@ describe('checkout triggers (mocked repository)', () => {
       sendOrderConfirmation: vi.fn(async () => {}),
       sendPaymentFailedOrExpired: vi.fn(async () => {}),
       sendAutoRefund: vi.fn(async () => {}),
+      sendNewOrderAlert: vi.fn(async () => {}),
+      sendLowStockAlert: vi.fn(async () => {}),
     } satisfies NotificationsModule;
   }
   function provider(overrides: Partial<PaymentProvider> = {}): PaymentProvider {
@@ -335,7 +391,7 @@ describe('checkout triggers (mocked repository)', () => {
       ok: true,
       outcome: 'ORDER_CREATED',
     });
-    expect(order).toEqual(['receipt', 'load']);
+    expect(order).toEqual(['receipt', 'load', 'load']); // confirmation + admin alert data
     expect(notifications.sendOrderConfirmation).toHaveBeenCalledTimes(1);
     const arg = (notifications.sendOrderConfirmation.mock.calls[0] as unknown[])[0] as {
       trackingUrl: string;
@@ -393,6 +449,150 @@ describe('checkout triggers (mocked repository)', () => {
     expect(await mod.handleStripeWebhook('payment_intent.succeeded', 'sig')).toMatchObject({
       ok: true,
       outcome: 'RECOVERED',
+    });
+  });
+
+  describe('admin alerts', () => {
+    const crossing = {
+      productId: 'p1',
+      title: 'Oud',
+      pool: 'CLASSIC' as const,
+      remaining: 3,
+      threshold: 3,
+    };
+    const created = (lowStock?: (typeof crossing)[]) => ({
+      processPaymentWebhook: vi.fn(async () => ({
+        outcome: 'ORDER_CREATED' as const,
+        orderId: 'order-1',
+        ...(lowStock ? { lowStock } : {}),
+      })),
+      findOrderEmailData: vi.fn(async () => orderRecord),
+    });
+
+    it('sends the new-order alert (and the low-stock one on crossing) to the admin address', async () => {
+      const n = fakeNotifications();
+      await build(created([crossing]), n).handleStripeWebhook('payment_intent.succeeded', 'sig');
+      expect(n.sendNewOrderAlert).toHaveBeenCalledTimes(1);
+      const arg = (n.sendNewOrderAlert.mock.calls[0] as unknown[])[0] as Record<string, unknown>;
+      expect(arg).toMatchObject({
+        orderId: 'order-1',
+        to: DEFAULT_STORE_SETTINGS.adminAlertEmail,
+        kind: 'CLASSIC',
+        shippingZoneLabel: 'Colissimo',
+      });
+      expect(JSON.stringify(arg)).not.toContain('claire@exemple.fr');
+      expect(n.sendLowStockAlert).toHaveBeenCalledTimes(1);
+      expect((n.sendLowStockAlert.mock.calls[0] as unknown[])[0]).toMatchObject({
+        orderId: 'order-1',
+        to: DEFAULT_STORE_SETTINGS.adminAlertEmail,
+        items: [{ productId: 'p1', remaining: 3, threshold: 3 }],
+      });
+    });
+
+    it('sends no low-stock alert without crossing, and none at all on refunded/ignored outcomes', async () => {
+      const n = fakeNotifications();
+      await build(created(), n).handleStripeWebhook('payment_intent.succeeded', 'sig');
+      expect(n.sendNewOrderAlert).toHaveBeenCalledTimes(1);
+      expect(n.sendLowStockAlert).not.toHaveBeenCalled();
+
+      for (const outcome of [
+        'OVERSOLD_REFUNDED',
+        'EXPIRED_REFUNDED',
+        'IGNORED_INELIGIBLE',
+        'IGNORED_AMOUNT_MISMATCH',
+        'DUPLICATE',
+      ] as const) {
+        const other = fakeNotifications();
+        await build(
+          {
+            processPaymentWebhook: vi.fn(async () => ({ outcome, orderId: 'order-1', lowStock: [crossing] })),
+            findOrderEmailData: vi.fn(async () => orderRecord),
+          },
+          other,
+        ).handleStripeWebhook('payment_intent.succeeded', 'sig');
+        expect(other.sendNewOrderAlert).not.toHaveBeenCalled();
+        expect(other.sendLowStockAlert).not.toHaveBeenCalled();
+      }
+    });
+
+    it('skips the alerts when no admin address is configured, without failing', async () => {
+      const n = fakeNotifications();
+      const mod = createCheckoutOrdersModule({
+        repository: {
+          withTransaction: vi.fn(),
+          releaseDraftBySessionTokenHash: vi.fn(),
+          ...created([crossing]),
+        },
+        getStoreSettings: async () => ({ ...DEFAULT_STORE_SETTINGS, adminAlertEmail: '  ' }),
+        getHmacSecret: () => SECRET,
+        getSiteUrl: () => SITE,
+        paymentProvider: provider(),
+        notifications: n,
+      });
+      expect(await mod.handleStripeWebhook('payment_intent.succeeded', 'sig')).toMatchObject({
+        ok: true,
+      });
+      expect(n.sendNewOrderAlert).not.toHaveBeenCalled();
+      expect(n.sendLowStockAlert).not.toHaveBeenCalled();
+    });
+
+    it('never fails the webhook when the alert layer throws', async () => {
+      const n = fakeNotifications();
+      n.sendNewOrderAlert.mockRejectedValue(new Error('boom'));
+      expect(
+        await build(created([crossing]), n).handleStripeWebhook('payment_intent.succeeded', 'sig'),
+      ).toMatchObject({ ok: true, outcome: 'ORDER_CREATED' });
+    });
+
+    it('derives the order kind from the line pools', async () => {
+      const line = (reservedPool: 'CLASSIC' | 'PREORDER') => ({
+        title: 'X',
+        quantity: 1,
+        lineTotalCents: 100,
+        reservedPool,
+        shipWindow: null,
+      });
+      const cases = [
+        [['CLASSIC', 'PREORDER'], 'MIXED'],
+        [['PREORDER', 'PREORDER'], 'PREORDER'],
+        [['CLASSIC'], 'CLASSIC'],
+      ] as const;
+      for (const [pools, expected] of cases) {
+        const n = fakeNotifications();
+        await build(
+          {
+            ...created(),
+            findOrderEmailData: vi.fn(async () => ({
+              ...orderRecord,
+              lines: pools.map(line),
+            })),
+          },
+          n,
+        ).handleStripeWebhook('payment_intent.succeeded', 'sig');
+        expect((n.sendNewOrderAlert.mock.calls[0] as unknown[])[0]).toMatchObject({ kind: expected });
+      }
+    });
+
+    it('still attempts the low-stock alert when the new-order send throws', async () => {
+      const n = fakeNotifications();
+      n.sendNewOrderAlert.mockRejectedValue(new Error('boom'));
+      expect(
+        await build(created([crossing]), n).handleStripeWebhook('payment_intent.succeeded', 'sig'),
+      ).toMatchObject({ ok: true, outcome: 'ORDER_CREATED' });
+      expect(n.sendLowStockAlert).toHaveBeenCalledTimes(1);
+    });
+
+    it('runs after the customer confirmation', async () => {
+      const n = fakeNotifications();
+      const calls: string[] = [];
+      n.sendOrderConfirmation.mockImplementation(async () => {
+        calls.push('confirmation');
+      });
+      n.sendNewOrderAlert.mockImplementation(async () => {
+        calls.push('alert');
+      });
+      await build(created(), n).handleStripeWebhook('payment_intent.succeeded', 'sig');
+      expect(calls).toEqual(['confirmation', 'alert']);
     });
   });
 
@@ -722,8 +922,14 @@ describe.skipIf(!pgReachable)('transactional emails PostgreSQL integration', () 
     expect(await mod.handleStripeWebhook(raw, 'valid-sig')).toMatchObject({ duplicate: true });
 
     const [order] = await db.select().from(orders).where(eq(orders.checkoutIntentId, intentId));
-    expect(sender.send).toHaveBeenCalledTimes(1);
-    const sent = sender.send.mock.calls[0]![0] as SendEmailInput;
+    const toBuyer = sender.send.mock.calls.filter(
+      (c) => (c[0] as SendEmailInput).to === 'claire@exemple.fr',
+    );
+    expect(toBuyer).toHaveLength(1);
+    // Replay: neither a second confirmation nor a second admin alert.
+    // confirmation + new-order alert + low-stock alert (stock 5 -> 3 crosses the default threshold)
+    expect(sender.send).toHaveBeenCalledTimes(3);
+    const sent = toBuyer[0]![0] as SendEmailInput;
     expect(sent.to).toBe('claire@exemple.fr');
     const match = /\/suivi\/([0-9a-f]{64})/.exec(sent.text);
     expect(match).not.toBeNull();
@@ -733,8 +939,8 @@ describe.skipIf(!pgReachable)('transactional emails PostgreSQL integration', () 
     expect(sent.text).toContain('Retrait à Toulouse');
     expect(sent.text).toContain(order!.vatMention);
     const rows = await logs(order!.id);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ type: 'ORDER_CONFIRMATION', status: 'SENT' });
+    expect(rows.filter((r) => r.type === 'ORDER_CONFIRMATION')).toHaveLength(1);
+    expect(rows.find((r) => r.type === 'ORDER_CONFIRMATION')).toMatchObject({ status: 'SENT' });
     // No raw token persisted anywhere on the order.
     expect(JSON.stringify(order)).not.toContain(match![1]!);
   });
@@ -843,6 +1049,167 @@ describe.skipIf(!pgReachable)('transactional emails PostgreSQL integration', () 
       (await db.select().from(stockReservations).where(eq(stockReservations.checkoutIntentId, ok.intentId)))
         .length,
     ).toBeGreaterThan(0);
+  });
+
+  describe('admin alerts (PostgreSQL)', () => {
+    const ADMIN = DEFAULT_STORE_SETTINGS.adminAlertEmail;
+    const toAdmin = () =>
+      sender.send.mock.calls
+        .map((c) => c[0] as SendEmailInput)
+        .filter((m) => m.to === ADMIN);
+
+    async function orderOf(intentId: string) {
+      const [order] = await db.select().from(orders).where(eq(orders.checkoutIntentId, intentId));
+      return order!;
+    }
+
+    async function succeed(piId: string, amount: number) {
+      return mod.handleStripeWebhook(event('payment_intent.succeeded', piId, amount), 'valid-sig');
+    }
+
+    it('new order: one NEW_ORDER_ALERT, replay sends nothing more, no PII', async () => {
+      const { intentId, piId } = await prepare(1, 2500);
+      const raw = event('payment_intent.succeeded', piId, 2500);
+      await mod.handleStripeWebhook(raw, 'valid-sig');
+      await mod.handleStripeWebhook(raw, 'valid-sig');
+      const alerts = toAdmin();
+      expect(alerts).toHaveLength(1);
+      const order = await orderOf(intentId);
+      expect(alerts[0]!.text).toContain(order.orderNumber);
+      expect(alerts[0]!.text).toContain(order.shippingSnapshotJson.label);
+      expect(alerts[0]!.text).not.toMatch(/claire@exemple|Dupont|10 rue de Metz|31000/);
+      const rows = await logs(order.id);
+      expect(rows.map((r) => r.type).sort()).toEqual(['NEW_ORDER_ALERT', 'ORDER_CONFIRMATION']);
+    });
+
+    it('exact crossing: threshold 3, stock 4, sale of 1 -> one LOW_STOCK_ALERT (remaining 3)', async () => {
+      const { intentId, piId } = await prepare(1, 2500, {
+        productOverrides: { stockQuantity: 4, lowStockThreshold: 3 },
+      });
+      await succeed(piId, 2500);
+      const low = toAdmin().filter((m) => m.subject.includes('Stock bas'));
+      expect(low).toHaveLength(1);
+      expect(low[0]!.text).toMatch(/stock restant : 3 \(seuil : 3\)/);
+      const rows = await logs((await orderOf(intentId)).id);
+      expect(rows.map((r) => r.type)).toContain('LOW_STOCK_ALERT');
+    });
+
+    it('already below the threshold (3 -> 2) or above it (5 -> 4): no low-stock alert', async () => {
+      const below = await prepare(1, 2500, {
+        productOverrides: { stockQuantity: 3, lowStockThreshold: 3 },
+      });
+      await succeed(below.piId, 2500);
+      const above = await prepare(1, 2500, {
+        productOverrides: { stockQuantity: 5, lowStockThreshold: 3 },
+      });
+      await succeed(above.piId, 2500);
+      expect(toAdmin().filter((m) => m.subject.includes('Stock bas'))).toHaveLength(0);
+      expect(toAdmin()).toHaveLength(2);
+    });
+
+    it('a sale of several units crossing the threshold in one go alerts once', async () => {
+      const { piId } = await prepare(2, 5000, {
+        productOverrides: { stockQuantity: 4, lowStockThreshold: 3 },
+      });
+      await succeed(piId, 5000);
+      const low = toAdmin().filter((m) => m.subject.includes('Stock bas'));
+      expect(low).toHaveLength(1);
+      expect(low[0]!.text).toMatch(/stock restant : 2 \(seuil : 3\)/);
+    });
+
+    it('two products crossing: a single email listing both', async () => {
+      const a = await product({ stockQuantity: 4, lowStockThreshold: 3, title: `${runTag} Alpha` });
+      const b = await product({ stockQuantity: 4, lowStockThreshold: 3, title: `${runTag} Bravo` });
+      const token = `${runTag}-${randomUUID()}-session`;
+      sessionHashes.push(sha256Hex(token));
+      const reserved = await mod.reserveCheckoutIntent({
+        checkoutSessionToken: token,
+        items: [
+          { productId: a.id, quantity: 1 },
+          { productId: b.id, quantity: 1 },
+        ],
+        expectedTotalTtcCents: 5000,
+        cgvAccepted: true,
+        customer: CUSTOMER,
+        shipping: { selectedZoneCode: 'LOCAL_TOULOUSE', selectedRateId: await rateId() },
+      });
+      if (!reserved.ok) throw new Error(`reserve failed: ${reserved.reason}`);
+      intentIds.push(reserved.data.checkoutIntentId);
+      const piId = `pi_${randomUUID()}`;
+      await createPgCheckoutRepository().attachPaymentIntent!({
+        checkoutIntentId: reserved.data.checkoutIntentId,
+        paymentIntentId: piId,
+        now: new Date(),
+      });
+      await succeed(piId, 5000);
+      const low = toAdmin().filter((m) => m.subject.includes('Stock bas'));
+      expect(low).toHaveLength(1);
+      expect(low[0]!.text).toContain(`${runTag} Alpha`);
+      expect(low[0]!.text).toContain(`${runTag} Bravo`);
+    });
+
+    it('preorder: remaining quota 4 -> 3 alerts on the quota', async () => {
+      const { piId } = await prepare(1, 3000, {
+        productOverrides: {
+          saleMode: 'PREORDER',
+          stockQuantity: 0,
+          preorderQuota: 5,
+          preorderSoldCount: 1,
+          preorderShipWindow: 'Mi-décembre 2026',
+          priceCents: 3000,
+          lowStockThreshold: 3,
+        },
+      });
+      await succeed(piId, 3000);
+      const low = toAdmin().filter((m) => m.subject.includes('Stock bas'));
+      expect(low).toHaveLength(1);
+      expect(low[0]!.text).toMatch(/quota précommande restant : 3 \(seuil : 3\)/);
+      expect(toAdmin().some((m) => m.text.includes('Précommande'))).toBe(true);
+    });
+
+    it('late recovery (RECOVERED) also alerts on crossing', async () => {
+      const { intentId, piId } = await prepare(1, 2500, {
+        productOverrides: { stockQuantity: 4, lowStockThreshold: 3 },
+      });
+      await db
+        .update(checkoutIntents)
+        .set({ expiresAt: new Date(Date.now() - 60_000) })
+        .where(eq(checkoutIntents.id, intentId));
+      await mod.runExpirationCron();
+      expect(
+        await succeed(piId, 2500),
+      ).toMatchObject({ ok: true, outcome: 'RECOVERED' });
+      expect(toAdmin().filter((m) => m.subject.includes('Stock bas'))).toHaveLength(1);
+      expect(toAdmin().filter((m) => m.subject.includes('Nouvelle commande'))).toHaveLength(1);
+    });
+
+    it('oversold refund: no admin alert', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { piId, productId } = await prepare(2, 5000);
+      await db.update(products).set({ stockQuantity: 1 }).where(eq(products.id, productId));
+      expect(await succeed(piId, 5000)).toMatchObject({ outcome: 'OVERSOLD_REFUNDED' });
+      expect(toAdmin()).toHaveLength(0);
+    });
+
+    it('a Resend outage on the alert journals FAILED and the webhook still answers ok', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { intentId, piId } = await prepare(1, 2500);
+      sender.send.mockImplementation(async (input: SendEmailInput) => {
+        if (input.to === ADMIN) throw new Error('resend down');
+        return { messageId: 'msg_ok' };
+      });
+      try {
+        expect(await succeed(piId, 2500)).toMatchObject({ ok: true, outcome: 'ORDER_CREATED' });
+      } finally {
+        sender.send.mockImplementation(async () => ({ messageId: 'msg_1' }));
+      }
+      const rows = await logs((await orderOf(intentId)).id);
+      expect(rows.find((r) => r.type === 'NEW_ORDER_ALERT')).toMatchObject({
+        status: 'FAILED',
+        errorCode: 'SEND_FAILED',
+      });
+      expect(rows.find((r) => r.type === 'ORDER_CONFIRMATION')).toMatchObject({ status: 'SENT' });
+    });
   });
 
   it('a late markFailed does not overwrite a SENT row', async () => {

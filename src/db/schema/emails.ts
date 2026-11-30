@@ -5,6 +5,8 @@ export const EMAIL_LOG_TYPES = [
   'ORDER_CONFIRMATION',
   'PAYMENT_FAILED_OR_EXPIRED',
   'AUTO_REFUND',
+  'NEW_ORDER_ALERT',
+  'LOW_STOCK_ALERT',
 ] as const;
 export type EmailLogType = (typeof EMAIL_LOG_TYPES)[number];
 
@@ -35,7 +37,7 @@ export const emailLogs = pgTable(
     index('email_logs_status_created_idx').on(table.status, table.createdAt),
     check(
       'email_logs_type_chk',
-      sql`${table.type} IN ('ORDER_CONFIRMATION', 'PAYMENT_FAILED_OR_EXPIRED', 'AUTO_REFUND')`,
+      sql`${table.type} IN ('ORDER_CONFIRMATION', 'PAYMENT_FAILED_OR_EXPIRED', 'AUTO_REFUND', 'NEW_ORDER_ALERT', 'LOW_STOCK_ALERT')`,
     ),
     check(
       'email_logs_status_chk',

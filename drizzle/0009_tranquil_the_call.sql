@@ -1,0 +1,2 @@
+ALTER TABLE "email_logs" DROP CONSTRAINT "email_logs_type_chk";--> statement-breakpoint
+ALTER TABLE "email_logs" ADD CONSTRAINT "email_logs_type_chk" CHECK ("email_logs"."type" IN ('ORDER_CONFIRMATION', 'PAYMENT_FAILED_OR_EXPIRED', 'AUTO_REFUND', 'NEW_ORDER_ALERT', 'LOW_STOCK_ALERT'));
