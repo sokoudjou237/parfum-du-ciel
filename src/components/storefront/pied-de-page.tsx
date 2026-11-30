@@ -1,8 +1,9 @@
 import Link from 'next/link';
+import { getVisibleSections } from '@/lib/site-navigation';
 import { isSafeHttpUrl, type StoreSettings } from '@/modules/settings';
 
 const BOUTIQUE_LINKS = [
-  { href: '/', label: 'Accueil' },
+  { href: '/boutique', label: 'La boutique' },
   { href: '/collections/toutes', label: 'Toutes les créations' },
   { href: '/collections/agendas-2027', label: 'Agendas 2027' },
   { href: '/collections/calendriers-2027', label: 'Calendriers 2027' },
@@ -10,7 +11,6 @@ const BOUTIQUE_LINKS = [
 ] as const;
 
 const INFO_LINKS = [
-  { href: '/a-propos', label: 'À propos' },
   { href: '/faq', label: 'FAQ' },
   { href: '/contact', label: 'Contact & RGPD' },
   { href: '/cgv', label: 'CGV' },
@@ -23,13 +23,15 @@ export function PiedDePage({ storeSettings }: { storeSettings: StoreSettings }) 
     ? storeSettings.instagramUrl
     : null;
 
+  const ministrySections = getVisibleSections().filter((section) => section.key !== 'boutique');
+
   return (
     <footer
       aria-label="Pied de page boutique"
       className="hidden border-t border-[#C5A049]/50 bg-[#18181B] text-[#FFFFFF] sm:block"
     >
       <div className="mx-auto max-w-[1200px] px-8 py-12">
-        <div className="grid grid-cols-1 gap-8 md:grid-cols-4">
+        <div className="grid grid-cols-1 gap-8 md:grid-cols-3 lg:grid-cols-5">
           {/* Identity column */}
           <div className="space-y-3">
             <p className="font-serif text-lg font-semibold tracking-[0.08em] text-[#FFFFFF]">
@@ -59,6 +61,25 @@ export function PiedDePage({ storeSettings }: { storeSettings: StoreSettings }) 
                 </a>
               </div>
             ) : null}
+          </div>
+
+          {/* Rubriques du ministère */}
+          <div>
+            <h2 className="mb-3 font-serif text-base font-semibold tracking-[0.04em] text-[#FFFFFF]">
+              Le ministère
+            </h2>
+            <ul className="space-y-0.5">
+              {ministrySections.map((item) => (
+                <li key={item.key}>
+                  <Link
+                    href={item.href}
+                    className="focus-ring-dark inline-flex min-h-[44px] items-center text-[0.8125rem] text-[#E4E2DD] underline underline-offset-4 hover:text-[#FFFFFF]"
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </div>
 
           {/* Column 1: Boutique */}

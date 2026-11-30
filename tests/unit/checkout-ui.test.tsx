@@ -319,7 +319,7 @@ function setNativeInputValue(
 }
 
 describe('Story 2.1 — Checkout UI (TunnelCheckout, SelecteurLivraison, CheckoutSummary)', () => {
-  it('redirects to /collections/toutes with calm toast and zero empty tunnel when pdc_cart_v1 is empty', async () => {
+  it('redirects to /boutique with calm toast and zero empty tunnel when pdc_cart_v1 is empty', async () => {
     const recalculate = vi.fn<RecalculateCheckoutCartAction>();
     const quoteAction = vi.fn<QuoteCheckoutShippingAction>();
 
@@ -331,7 +331,7 @@ describe('Story 2.1 — Checkout UI (TunnelCheckout, SelecteurLivraison, Checkou
       />,
     );
 
-    expect(mockReplace).toHaveBeenCalledWith('/collections/toutes');
+    expect(mockReplace).toHaveBeenCalledWith('/boutique');
     expect(recalculate).not.toHaveBeenCalled();
     expect(root.querySelector('[data-checkout-step]')).toBeNull();
     expect(root.textContent).toContain('Votre panier est vide');
@@ -363,7 +363,7 @@ describe('Story 2.1 — Checkout UI (TunnelCheckout, SelecteurLivraison, Checkou
       />,
     );
 
-    expect(mockReplace).toHaveBeenCalledWith('/collections/toutes');
+    expect(mockReplace).toHaveBeenCalledWith('/boutique');
     expect(window.localStorage.getItem(CART_STORAGE_KEY)).toBeNull();
     expect(root.querySelector('[data-checkout-step]')).toBeNull();
   });

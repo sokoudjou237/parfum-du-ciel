@@ -21,9 +21,9 @@ export function BarreNavigationMobileBasse() {
       : `Panier, ${totalItemCount} article`;
 
   const isHomeActive = pathname === '/';
-  const isShopActive =
-    pathname?.startsWith('/collections') || pathname?.startsWith('/produits');
-  const isTrackingActive = pathname?.startsWith('/suivi');
+  const isUnder = (base: string) => pathname === base || pathname?.startsWith(`${base}/`);
+  const isShopActive = isUnder('/boutique') || isUnder('/collections') || isUnder('/produits');
+  const isTrackingActive = isUnder('/suivi');
 
   return (
     <nav
@@ -54,7 +54,7 @@ export function BarreNavigationMobileBasse() {
 
         <li>
           <Link
-            href="/collections/toutes"
+            href="/boutique"
             aria-current={isShopActive ? 'page' : undefined}
             className={cn(
               'focus-ring-light flex h-14 min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 text-xs font-semibold leading-tight',

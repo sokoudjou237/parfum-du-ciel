@@ -332,8 +332,8 @@ describe('editorial storefront UI components', () => {
       }),
     }));
 
-    const { default: StorefrontHomePage } = await import('@/app/(storefront)/page');
-    const element = await StorefrontHomePage();
+    const { BoutiqueAccueil } = await import('@/components/storefront/boutique-accueil');
+    const element = await BoutiqueAccueil();
     const rootEl = await renderIntoDom(element);
 
     expect(rootEl.querySelector('[data-hero-carousel="true"] h1')?.textContent).toBe(

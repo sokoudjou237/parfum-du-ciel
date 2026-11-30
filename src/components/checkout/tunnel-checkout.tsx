@@ -296,7 +296,7 @@ export function TunnelCheckout({
           description ??
           'Ajoutez une création avant d’accéder au passage en caisse.',
       });
-      routerRef.current.replace('/collections/toutes');
+      routerRef.current.replace('/boutique');
     },
     [],
   );

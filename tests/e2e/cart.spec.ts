@@ -9,7 +9,7 @@ test.describe('Story 1.4 — Panier temps réel, promotions et codes promo', () 
       'x-real-ip': `198.51.100.${testInfo.project.name === 'desktop-1280' ? '10' : testInfo.project.name === 'mobile-375' ? '11' : '12'}`,
     });
 
-    await page.goto('/');
+    await page.goto('/boutique');
 
     // Counter badge is hidden at 0
     await expect(page.locator('[data-cart-badge]')).toHaveCount(0);

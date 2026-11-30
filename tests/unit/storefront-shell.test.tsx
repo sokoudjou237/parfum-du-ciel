@@ -176,7 +176,9 @@ describe('barre-navigation-mobile-basse & Instagram URL guard', () => {
 
     const homeLink = nav?.querySelector('a[href="/"]');
     expect(homeLink?.getAttribute('aria-current')).toBe('page');
-    expect(nav?.querySelector('a[href="/collections/toutes"]')?.textContent).toContain('Boutique');
+    const shopLink = nav?.querySelector('a[href="/boutique"]');
+    expect(shopLink?.textContent).toContain('Boutique');
+    expect(shopLink?.getAttribute('aria-current')).toBeNull();
     expect(nav?.querySelector('a[href="/suivi"]')?.textContent).toContain('Suivi');
 
     const cartBtn = nav?.querySelector('button[aria-label*="Panier"]');
@@ -202,6 +204,85 @@ describe('barre-navigation-mobile-basse & Instagram URL guard', () => {
       mountedRoot = null;
       container?.remove();
       container = null;
+    }
+  });
+
+  it('marks Boutique active on /boutique, /collections/* and /produits/*', async () => {
+    for (const route of ['/boutique', '/collections/toutes', '/produits/x']) {
+      mockPathname = route;
+      const rootEl = await renderIntoDom(
+        React.createElement(
+          StorefrontShellProvider,
+          null,
+          React.createElement(BarreNavigationMobileBasse),
+        ),
+      );
+      const nav = rootEl.querySelector('nav[aria-label="Navigation rapide mobile"]');
+      expect(nav?.querySelector('a[href="/boutique"]')?.getAttribute('aria-current')).toBe('page');
+      expect(nav?.querySelector('a[href="/"]')?.getAttribute('aria-current')).toBeNull();
+      await act(async () => {
+        mountedRoot?.unmount();
+      });
+      mountedRoot = null;
+      container?.remove();
+      container = null;
+    }
+  });
+
+  it('exposes only visible sections in header and footer, never hidden ones', async () => {
+    const rootEl = await renderIntoDom(
+      React.createElement(
+        StorefrontShellProvider,
+        null,
+        React.createElement(BarreNavigationVitrine, { storeSettings: DEFAULT_STORE_SETTINGS }),
+        React.createElement(PiedDePage, { storeSettings: DEFAULT_STORE_SETTINGS }),
+      ),
+    );
+    const desktopNav = rootEl.querySelector('nav[aria-label="Navigation principale"]');
+    expect(Array.from(desktopNav?.querySelectorAll('a') ?? []).map((a) => a.textContent)).toEqual([
+      'Accueil',
+      'À propos',
+      'Boutique',
+      'Nous contacter',
+    ]);
+    expect(desktopNav?.querySelector('a[href="/boutique"]')).not.toBeNull();
+    expect(rootEl.querySelector('header a[href="/suivi"]')?.textContent).toBe('Suivi commande');
+    for (const hidden of ['/enseignements', '/devant-le-trone', '/formations', '/actualites', '/nous-soutenir']) {
+      expect(rootEl.querySelector(`a[href="${hidden}"]`)).toBeNull();
+    }
+    expect(rootEl.querySelector('footer a[href="/boutique"]')).not.toBeNull();
+
+    const ministryColumn = Array.from(rootEl.querySelectorAll('footer h2'))
+      .find((h) => h.textContent === 'Le ministère')?.parentElement;
+    expect(ministryColumn?.querySelector('a[href="/a-propos"]')).not.toBeNull();
+    expect(ministryColumn?.querySelector('a[href="/contact"]')).not.toBeNull();
+    expect(ministryColumn?.querySelector('a[href="/boutique"]')).toBeNull();
+    expect(rootEl.querySelector('footer a[href="/a-propos"]')).not.toBeNull();
+    expect(rootEl.querySelector('footer a[href="/contact"]')).not.toBeNull();
+  });
+
+  it('mobile menu Rubriques lists only visible sections', async () => {
+    const rootEl = await renderIntoDom(
+      React.createElement(
+        StorefrontShellProvider,
+        null,
+        React.createElement(BarreNavigationVitrine, { storeSettings: DEFAULT_STORE_SETTINGS }),
+      ),
+    );
+    const menuBtn = rootEl.querySelector('button[aria-label="Ouvrir le menu"]') as HTMLButtonElement;
+    await act(async () => {
+      menuBtn.click();
+    });
+    const rubriques = document.querySelector('nav[aria-label="Rubriques du site"]');
+    expect(rubriques).not.toBeNull();
+    expect(Array.from(rubriques?.querySelectorAll('a') ?? []).map((a) => a.textContent)).toEqual([
+      'Accueil',
+      'À propos',
+      'Boutique',
+      'Nous contacter',
+    ]);
+    for (const hidden of ['/enseignements', '/devant-le-trone', '/formations', '/actualites', '/nous-soutenir']) {
+      expect(rubriques?.querySelector(`a[href="${hidden}"]`)).toBeNull();
     }
   });
 

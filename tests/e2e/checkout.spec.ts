@@ -7,11 +7,11 @@ import * as schema from '../../src/db/schema';
 import { checkoutIntents, products, stockReservations } from '../../src/db/schema';
 
 test.describe('Story 2.1 — Calcul multi-zones de livraison & tunnel checkout (Étapes 1 & 2)', () => {
-  test('redirects empty cart to /collections/toutes with calm toast and no empty tunnel', async ({
+  test('redirects empty cart to /boutique with calm toast and no empty tunnel', async ({
     page,
   }) => {
     await page.goto('/commande');
-    await expect(page).toHaveURL(/\/collections\/toutes$/);
+    await expect(page).toHaveURL(/\/boutique$/);
     await expect(page.locator('[data-toast-viewport="true"]')).toContainText(
       'Votre panier est vide',
     );
@@ -26,7 +26,7 @@ test.describe('Story 2.1 — Calcul multi-zones de livraison & tunnel checkout (
     });
 
     // 1. Add item from home page into cart drawer and navigate to /commande
-    await page.goto('/');
+    await page.goto('/boutique');
     const agendaCard = page.locator('[data-carte-produit="agenda-2027-essentiel"]');
     await agendaCard.getByRole('button', { name: /Précommander/i }).click();
 

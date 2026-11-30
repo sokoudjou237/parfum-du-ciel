@@ -27,7 +27,7 @@ export default async function CheckoutLayout({
       <header className="sticky top-0 z-40 border-b border-[#E4E2DD] bg-[#FFFFFF]/95 backdrop-blur-sm">
         <div className="mx-auto flex min-h-16 max-w-[960px] flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-6">
           <Link
-            href="/collections/toutes"
+            href="/boutique"
             className="focus-ring-light inline-flex min-h-[44px] items-center gap-1.5 rounded-[8px] px-2 text-xs font-semibold text-[#52525B] transition-colors duration-200 hover:text-[#18181B]"
           >
             <ArrowLeft className="h-4 w-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />

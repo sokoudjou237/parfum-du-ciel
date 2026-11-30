@@ -21,7 +21,7 @@ test.describe('Story 1.1 — Enveloppe vitrine PARFUM DU CIEL & /api/health', ()
   test('renders editorial home shell without horizontal overflow or missing logo', async ({
     page,
   }, testInfo) => {
-    await page.goto('/');
+    await page.goto('/boutique');
 
     await expect(page.getByRole('heading', { level: 1 })).toContainText(
       /Agendas & calendriers 2027/i,
@@ -111,7 +111,7 @@ test.describe('Story 1.1 — Enveloppe vitrine PARFUM DU CIEL & /api/health', ()
   test('header search handles empty submit, Escape focus restore, and query submit with storefront chrome on 404', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/boutique');
 
     const loupe = page.getByRole('button', { name: 'Rechercher dans la boutique' });
     await expect(loupe).toHaveAttribute('aria-expanded', 'false');
@@ -125,7 +125,7 @@ test.describe('Story 1.1 — Enveloppe vitrine PARFUM DU CIEL & /api/health', ()
     // Empty search remains open on current URL
     await input.press('Enter');
     await expect(loupe).toHaveAttribute('aria-expanded', 'true');
-    expect(new URL(page.url()).pathname).toBe('/');
+    expect(new URL(page.url()).pathname).toBe('/boutique');
 
     // Escape closes and returns focus to Loupe
     await input.press('Escape');
@@ -155,7 +155,7 @@ test.describe('Story 1.1 — Enveloppe vitrine PARFUM DU CIEL & /api/health', ()
   test('empty cart drawer opens from header or mobile bottom bar and closes via Escape', async ({
     page,
   }, testInfo) => {
-    await page.goto('/');
+    await page.goto('/boutique');
 
     if (testInfo.project.name.startsWith('mobile')) {
       const bottomCart = page
@@ -193,7 +193,7 @@ test.describe('Story 1.1 — Enveloppe vitrine PARFUM DU CIEL & /api/health', ()
 
   test('respects prefers-reduced-motion: reduce', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.goto('/');
+    await page.goto('/boutique');
 
     const transitionDuration = await page
       .getByRole('link', { name: 'Découvrir la collection' })

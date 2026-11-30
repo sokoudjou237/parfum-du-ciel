@@ -14,19 +14,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import { getVisibleSections } from '@/lib/site-navigation';
 import { isSafeHttpUrl, type StoreSettings } from '@/modules/settings';
 import { useStorefrontShell } from './storefront-shell-provider';
 
-const DESKTOP_NAV_LINKS = [
-  { href: '/collections/toutes', label: 'Collections' },
-  { href: '/a-propos', label: 'À propos' },
-  { href: '/faq', label: 'FAQ' },
-  { href: '/suivi', label: 'Suivi commande' },
-  { href: '/contact', label: 'Contact' },
-] as const;
-
 const MOBILE_MENU_BOUTIQUE_LINKS = [
-  { href: '/', label: 'Accueil' },
   { href: '/collections/toutes', label: 'Toutes les créations' },
   { href: '/collections/agendas-2027', label: 'Agendas 2027' },
   { href: '/collections/calendriers-2027', label: 'Calendriers 2027' },
@@ -36,7 +28,6 @@ const MOBILE_MENU_BOUTIQUE_LINKS = [
 ] as const;
 
 const MOBILE_MENU_INFO_LINKS = [
-  { href: '/a-propos', label: 'À propos' },
   { href: '/faq', label: 'FAQ' },
   { href: '/contact', label: 'Contact & RGPD' },
   { href: '/cgv', label: 'Conditions générales de vente (CGV)' },
@@ -45,6 +36,7 @@ const MOBILE_MENU_INFO_LINKS = [
 
 export function BarreNavigationVitrine({ storeSettings }: { storeSettings: StoreSettings }) {
   const router = useRouter();
+  const sections = getVisibleSections();
   const { openCart, isCartOpen, totalItemCount, isMenuOpen, setIsMenuOpen, openMenu, closeMenu } =
     useStorefrontShell();
 
@@ -138,9 +130,9 @@ export function BarreNavigationVitrine({ storeSettings }: { storeSettings: Store
             </Link>
 
             <nav aria-label="Navigation principale" className="hidden sm:flex sm:items-center sm:gap-2 md:gap-4 lg:gap-6">
-              {DESKTOP_NAV_LINKS.map((item) => (
+              {sections.map((item) => (
                 <Link
-                  key={item.href}
+                  key={item.key}
                   href={item.href}
                   className="focus-ring-light inline-flex min-h-[44px] items-center rounded-[6px] px-1.5 text-xs font-semibold whitespace-nowrap text-[#52525B] transition-colors duration-200 hover:text-[#18181B] md:text-sm"
                 >
@@ -164,6 +156,13 @@ export function BarreNavigationVitrine({ storeSettings }: { storeSettings: Store
             >
               <Search className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" />
             </Button>
+
+            <Link
+              href="/suivi"
+              className="focus-ring-light hidden min-h-[44px] items-center rounded-[6px] px-1.5 text-sm font-semibold whitespace-nowrap text-[#52525B] transition-colors duration-200 hover:text-[#18181B] lg:inline-flex"
+            >
+              Suivi commande
+            </Link>
 
             <Link
               href="/favoris"
@@ -281,6 +280,25 @@ export function BarreNavigationVitrine({ storeSettings }: { storeSettings: Store
           </SheetHeader>
 
           <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
+            <nav aria-label="Rubriques du site">
+              <p className="mb-2 text-xs font-semibold tracking-[0.08em] uppercase text-[#52525B]">
+                Rubriques
+              </p>
+              <ul className="space-y-1">
+                {sections.map((section) => (
+                  <li key={section.key}>
+                    <Link
+                      href={section.href}
+                      onClick={closeMenu}
+                      className="focus-ring-light flex min-h-[44px] items-center rounded-[8px] px-2 text-sm font-semibold text-[#18181B] hover:bg-[#FAF9F7]"
+                    >
+                      {section.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+
             <nav aria-label="Menu boutique">
               <p className="mb-2 text-xs font-semibold tracking-[0.08em] uppercase text-[#52525B]">
                 Boutique

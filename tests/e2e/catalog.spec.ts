@@ -4,7 +4,7 @@ test.describe('Story 1.3 — Catalogue collections, recherche et fiche produit',
   test('home displays category pills and 2027 products without horizontal overflow', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/boutique');
 
     const pillsNav = page.getByRole('navigation', { name: 'Catégories de la boutique' });
     await expect(pillsNav).toBeVisible();

@@ -4,7 +4,7 @@ test.describe('Story 1.2 — Vitrine éditoriale & 5 pages informatives fixes', 
   test('renders home without empty announcement/collections gaps when editorial_banners is empty', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/boutique');
 
     await expect(page.locator('[data-bandeau-annonce="true"]')).toHaveCount(0);
     await expect(page.locator('[data-encarts-promotionnels="true"]')).toHaveCount(0);
