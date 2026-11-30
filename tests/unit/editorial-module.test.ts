@@ -522,4 +522,35 @@ describe('editorial SQL migration, defaults & module behaviour', () => {
     expect(shippingZoneSelectIdx).toBe(5);
     expect(insertedBatches).toHaveLength(4);
   });
+
+  it('composes invitation details into the stored message and the notification email', async () => {
+    const { mod, repository, emailSender } = createMemoryDeps({ emailShouldFail: false });
+    const res = await mod.submitContactRequest(
+      {
+        name: 'Claire Dupont',
+        email: 'claire@exemple.fr',
+        subject: 'invitation',
+        message: 'Nous souhaitons vous inviter.',
+        eventName: 'Rencontre des femmes',
+        eventDate: '2027-03-14',
+        eventLocation: 'Lyon',
+        eventAttendees: '120',
+      },
+      '2001:0db8:0009:0009::/64',
+    );
+    expect(res.ok).toBe(true);
+    const lines = [
+      'Nom de l’événement : Rencontre des femmes',
+      'Date souhaitée : 2027-03-14',
+      'Lieu : Lyon',
+      'Nombre approximatif de participants : 120',
+    ];
+    const stored = (repository.createContactRequest as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
+    const sent = (emailSender.send as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
+    for (const line of lines) {
+      expect(stored.message).toContain(line);
+      expect(sent.text).toContain(line);
+      expect(sent.html).toContain(line);
+    }
+  });
 });

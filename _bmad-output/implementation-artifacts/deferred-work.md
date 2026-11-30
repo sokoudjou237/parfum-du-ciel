@@ -44,3 +44,6 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-4-compte-client-authentification-et-historique.md`
   summary: Story 3.4 — vérification d'email (inscription) puis rattachement vérifié des commandes invitées au compte ; lever la distinction de statut HTTP à l'inscription avec un email existant ; connexion/onglet "Compte" depuis l'en-tête et redirection vers la page d'origine après connexion.
   evidence: le lot 1 n'exige pas la vérification d'email et ne rattache que les commandes passées connectée (risque de captation d'anciennes commandes par usurpation d'email).
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-3-a-propos-du-ministere-et-contact-invitation.md`
+  summary: Formulaire de contact — motif « sujet de prière » : mention de consentement et de conservation (une demande de prière révèle une conviction religieuse, donnée sensible RGPD art. 9), texte à valider avec le client, et durée de conservation ou purge des `contact_requests` correspondantes.
+  evidence: le lot 6.3 collecte ces demandes sans mention ni traitement particulier ; l'email d'alerte part en clair vers l'adresse du ministère.

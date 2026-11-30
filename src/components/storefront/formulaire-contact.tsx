@@ -19,6 +19,10 @@ export type SubmitContactAction = (input: {
   subject: ContactSubject;
   orderReference: string;
   message: string;
+  eventName?: string;
+  eventDate?: string;
+  eventLocation?: string;
+  eventAttendees?: string;
 }) => Promise<ActionResult<ContactSubmissionResult>>;
 
 export function FormulaireContact({
@@ -33,6 +37,10 @@ export function FormulaireContact({
   const [subject, setSubject] = React.useState<ContactSubject>(initialSubject);
   const [orderReference, setOrderReference] = React.useState('');
   const [message, setMessage] = React.useState('');
+  const [eventName, setEventName] = React.useState('');
+  const [eventDate, setEventDate] = React.useState('');
+  const [eventLocation, setEventLocation] = React.useState('');
+  const [eventAttendees, setEventAttendees] = React.useState('');
 
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const submitLockRef = React.useRef(false);
@@ -69,6 +77,9 @@ export function FormulaireContact({
         subject,
         orderReference,
         message,
+        ...(subject === 'invitation'
+          ? { eventName, eventDate, eventLocation, eventAttendees }
+          : {}),
       });
 
       if (result.ok) {
@@ -77,6 +88,10 @@ export function FormulaireContact({
         setEmail('');
         setOrderReference('');
         setMessage('');
+        setEventName('');
+        setEventDate('');
+        setEventLocation('');
+        setEventAttendees('');
         focusLater(confirmationHeadingRef);
       } else {
         setErrorMessage(result.message);
@@ -233,7 +248,17 @@ export function FormulaireContact({
             name="subject"
             required
             value={subject}
-            onChange={(event) => setSubject(event.target.value as ContactSubject)}
+            onChange={(event) => {
+              setSubject(event.target.value as ContactSubject);
+              setFieldErrors((prev) => {
+                const next = { ...prev };
+                delete next.eventName;
+                delete next.eventDate;
+                delete next.eventLocation;
+                delete next.eventAttendees;
+                return next;
+              });
+            }}
             aria-invalid={Boolean(fieldErrors.subject)}
             aria-describedby={fieldErrors.subject ? 'contact-subject-error' : undefined}
             className="focus-ring-light flex min-h-[44px] w-full scroll-mb-24 rounded-[8px] border border-[#71717A] bg-[#FFFFFF] px-3 py-2 text-sm text-[#18181B] aria-[invalid=true]:border-[#B91C1C]"
@@ -277,6 +302,135 @@ export function FormulaireContact({
         </div>
       </div>
 
+      {subject === 'invitation' ? (
+        <fieldset
+          data-contact-invitation="true"
+          className="space-y-5 rounded-[10px] border border-[#E4E2DD] bg-[#FFFFFF] p-4 sm:p-5"
+        >
+          <legend className="px-1 text-sm font-semibold text-[#18181B]">
+            Fiche d&apos;invitation
+          </legend>
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="contact-event-name"
+                className="mb-1.5 block text-sm font-semibold text-[#18181B]"
+              >
+                Nom de l’événement <span aria-hidden="true">*</span>
+              </label>
+              <Input
+                id="contact-event-name"
+                name="eventName"
+                type="text"
+                required
+                value={eventName}
+                onChange={(event) => setEventName(event.target.value)}
+                aria-invalid={Boolean(fieldErrors.eventName)}
+                aria-describedby={fieldErrors.eventName ? 'contact-event-name-error' : undefined}
+                placeholder="Ex. Conférence de femmes"
+                className="scroll-mb-24"
+              />
+              {fieldErrors.eventName ? (
+                <p
+                  id="contact-event-name-error"
+                  aria-live="polite"
+                  className="mt-1.5 text-xs font-semibold text-[#B91C1C]"
+                >
+                  {fieldErrors.eventName}
+                </p>
+              ) : null}
+            </div>
+            <div>
+              <label
+                htmlFor="contact-event-date"
+                className="mb-1.5 block text-sm font-semibold text-[#18181B]"
+              >
+                Date souhaitée <span aria-hidden="true">*</span>
+              </label>
+              <Input
+                id="contact-event-date"
+                name="eventDate"
+                type="date"
+                required
+                value={eventDate}
+                onChange={(event) => setEventDate(event.target.value)}
+                aria-invalid={Boolean(fieldErrors.eventDate)}
+                aria-describedby={fieldErrors.eventDate ? 'contact-event-date-error' : undefined}
+                className="scroll-mb-24"
+              />
+              {fieldErrors.eventDate ? (
+                <p
+                  id="contact-event-date-error"
+                  aria-live="polite"
+                  className="mt-1.5 text-xs font-semibold text-[#B91C1C]"
+                >
+                  {fieldErrors.eventDate}
+                </p>
+              ) : null}
+            </div>
+            <div>
+              <label
+                htmlFor="contact-event-location"
+                className="mb-1.5 block text-sm font-semibold text-[#18181B]"
+              >
+                Lieu <span aria-hidden="true">*</span>
+              </label>
+              <Input
+                id="contact-event-location"
+                name="eventLocation"
+                type="text"
+                required
+                value={eventLocation}
+                onChange={(event) => setEventLocation(event.target.value)}
+                aria-invalid={Boolean(fieldErrors.eventLocation)}
+                aria-describedby={fieldErrors.eventLocation ? 'contact-event-location-error' : undefined}
+                placeholder="Ville, pays"
+                className="scroll-mb-24"
+              />
+              {fieldErrors.eventLocation ? (
+                <p
+                  id="contact-event-location-error"
+                  aria-live="polite"
+                  className="mt-1.5 text-xs font-semibold text-[#B91C1C]"
+                >
+                  {fieldErrors.eventLocation}
+                </p>
+              ) : null}
+            </div>
+            <div>
+              <label
+                htmlFor="contact-event-attendees"
+                className="mb-1.5 block text-sm font-semibold text-[#18181B]"
+              >
+                Nombre approximatif de participants (facultatif)
+              </label>
+              <Input
+                id="contact-event-attendees"
+                name="eventAttendees"
+                type="number"
+                min={1}
+                inputMode="numeric"
+                value={eventAttendees}
+                onChange={(event) => setEventAttendees(event.target.value)}
+                aria-invalid={Boolean(fieldErrors.eventAttendees)}
+                aria-describedby={fieldErrors.eventAttendees ? 'contact-event-attendees-error' : undefined}
+                placeholder="Ex. 150"
+                className="scroll-mb-24"
+              />
+              {fieldErrors.eventAttendees ? (
+                <p
+                  id="contact-event-attendees-error"
+                  aria-live="polite"
+                  className="mt-1.5 text-xs font-semibold text-[#B91C1C]"
+                >
+                  {fieldErrors.eventAttendees}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        </fieldset>
+      ) : null}
+
       <div>
         <label
           htmlFor="contact-message"
@@ -293,7 +447,13 @@ export function FormulaireContact({
           onChange={(event) => setMessage(event.target.value)}
           aria-invalid={Boolean(fieldErrors.message)}
           aria-describedby={fieldErrors.message ? 'contact-message-error' : undefined}
-          placeholder="Précisez votre demande (question commande, retrait à Toulouse, ou demande RGPD)…"
+          placeholder={
+            subject === 'invitation'
+              ? 'Présentez votre événement et votre invitation…'
+              : subject === 'priere'
+                ? 'Confiez-nous votre sujet de prière…'
+                : 'Précisez votre demande…'
+          }
           className="focus-ring-light flex min-h-[132px] w-full scroll-mb-24 rounded-[8px] border border-[#71717A] bg-[#FFFFFF] px-3 py-2.5 text-sm text-[#18181B] placeholder:text-[#52525B] aria-[invalid=true]:border-[#B91C1C]"
         />
         {fieldErrors.message ? (

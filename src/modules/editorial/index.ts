@@ -27,6 +27,7 @@ import {
   CONTACT_SUBJECTS,
   CONTACT_SUBJECT_LABELS,
   bannerPlacementSchema,
+  composeContactMessage,
   contactFormInputSchema,
   editorialBannerSchema,
   editorialPageSchema,
@@ -48,6 +49,7 @@ export {
   EDITORIAL_PAGE_SLUGS,
   bannerPlacementSchema,
   buildFaqRenderNodes,
+  composeContactMessage,
   contactFormInputSchema,
   editorialBannerSchema,
   editorialPageSchema,
@@ -254,6 +256,7 @@ export function createEditorialModule(deps: EditorialModuleDeps): EditorialModul
       }
 
       const data = parsed.data;
+      const composedMessage = composeContactMessage(data);
 
       try {
         const rateResult = await deps.rateLimitStore.consume({
@@ -283,7 +286,7 @@ export function createEditorialModule(deps: EditorialModuleDeps): EditorialModul
           email: data.email,
           subject: data.subject,
           orderReference: data.orderReference,
-          message: data.message,
+          message: composedMessage,
         });
       } catch {
         console.error('[editorial] failed to persist contact_requests record');
@@ -306,7 +309,7 @@ export function createEditorialModule(deps: EditorialModuleDeps): EditorialModul
           `E-mail : ${data.email}`,
           `Référence commande : ${data.orderReference ?? 'Aucune'}`,
           '',
-          data.message,
+          composedMessage,
         ].join('\n');
 
         const htmlBody = [
@@ -315,7 +318,7 @@ export function createEditorialModule(deps: EditorialModuleDeps): EditorialModul
           `<strong>Nom :</strong> ${escapeHtml(data.name)}<br/>`,
           `<strong>E-mail :</strong> ${escapeHtml(data.email)}<br/>`,
           `<strong>Référence commande :</strong> ${safeRef}</p>`,
-          `<p>${escapeHtml(data.message).replaceAll('\n', '<br/>')}</p>`,
+          `<p>${escapeHtml(composedMessage).replaceAll('\n', '<br/>')}</p>`,
         ].join('');
 
         await deps.emailSender.send({

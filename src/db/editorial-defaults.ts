@@ -20,28 +20,30 @@ export const DEFAULT_EDITORIAL_PAGES: Record<EditorialPageSlug, EditorialPageSee
   'a-propos': {
     slug: 'a-propos',
     title: 'À propos de PARFUM DU CIEL',
-    subtitle: 'Ministère des Femmes — Agendas et calendriers 2027 illustrés à la main',
+    subtitle: 'Un ministère de femmes ouvert aux hommes',
     seoDescription:
-      'Découvrez la maison PARFUM DU CIEL — Ministère des Femmes, nos créations papier 2027 illustrées à la main et notre atelier à Toulouse.',
-    bodyMarkdown: `## Notre vocation
+      'Découvrez la vision, la mission et le fondement biblique du ministère PARFUM DU CIEL, un ministère de femmes ouvert aux hommes.',
+    bodyMarkdown: `## Notre vision
 
-**PARFUM DU CIEL — Ministère des Femmes** édite en petites séries des agendas et calendriers 2027 pensés pour accompagner votre quotidien avec beauté, clarté et recueillement.
+Soutenir les personnes brisées, en quête de reconstruction, et lever des acteurs de réveil pour enflammer le monde.
 
-Chaque illustration est dessinée à la main avant d'être mise en page sur un papier sélectionné pour sa tenue et sa douceur d'écriture.
+## Le fondement biblique
 
----
+> « Le Seigneur dit une parole, et les messagères de bonnes nouvelles sont une grande armée »
+>
+> — Psaumes 68:11
 
-## Une fabrication soignée, en séries limitées
+## Notre mission
 
-- **Illustrations originales** : des créations exclusives pour le millésime 2027.
-- **Éditions numérotées et petites séries** : nous produisons à taille humaine afin d'éviter le gaspillage.
-- **Atelier à Toulouse** : préparation de vos colis et remise en main propre offerte sur rendez-vous.
+- **Restauration identitaire** : aider chacune et chacun à retrouver qui il est en Dieu.
+- **Œuvres sociales** : venir en aide à l'orphelin, à la veuve, à l'indigent et à la personne bafouée.
+- **Activités culturelles** : en France et à l'étranger.
+- **Séminaires, cérémonies, enseignements, débats et conférences.**
+- **Coordination en fédération** : œuvrer ensemble avec d'autres acteurs.
 
-> « Prendre le temps d'écrire, d'organiser ses journées et de garder trace de ce qui compte. »
+## Nous rejoindre
 
-## Où nous retrouver
-
-Vous pouvez [parcourir nos collections 2027](/collections/toutes) ou [nous écrire via la page contact](/contact) pour toute question sur une création ou un retrait à Toulouse.`,
+Vous pouvez [nous écrire ou inviter la servante Déborah Giroux](/contact?objet=invitation), ou [découvrir la boutique du ministère](/boutique).`,
   },
   faq: {
     slug: 'faq',

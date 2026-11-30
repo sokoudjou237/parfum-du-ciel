@@ -122,6 +122,32 @@ export function resolveInitialContactSubject(rawParam: string | string[] | undef
   return 'commande';
 }
 
+const noLineBreak = (label: string) => ({
+  message: `${label} ne doit pas contenir de saut de ligne.`,
+});
+
+function optionalBoundedText(max: number, tooLong: string, label: string) {
+  return z
+    .string()
+    .trim()
+    .max(max, tooLong)
+    .refine((val) => !/[\r\n]/.test(val), noLineBreak(label))
+    .nullish()
+    .transform((value) => (value && value.length > 0 ? value : null));
+}
+
+function isRealIsoDate(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) {
+    return false;
+  }
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+}
+
 export const contactFormInputSchema = z.object({
   name: z
     .string({ error: 'Veuillez indiquer votre nom.' })
@@ -154,7 +180,60 @@ export const contactFormInputSchema = z.object({
     .trim()
     .min(10, 'Votre message doit contenir au moins 10 caractères.')
     .max(3000, 'Votre message ne doit pas dépasser 3000 caractères.'),
+  eventName: optionalBoundedText(
+    160,
+    'Le nom de l’événement ne doit pas dépasser 160 caractères.',
+    'Le nom de l’événement',
+  ),
+  eventDate: optionalBoundedText(
+    10,
+    'La date souhaitée doit être au format AAAA-MM-JJ.',
+    'La date souhaitée',
+  ).refine((val) => val === null || isRealIsoDate(val), {
+    message: 'La date souhaitée doit être une date valide au format AAAA-MM-JJ.',
+  }),
+  eventLocation: optionalBoundedText(
+    200,
+    'Le lieu ne doit pas dépasser 200 caractères.',
+    'Le lieu',
+  ),
+  eventAttendees: z
+    .union([z.string(), z.number()])
+    .nullish()
+    .transform((value) => (value === null || value === undefined ? '' : String(value).trim()))
+    .refine((val) => val === '' || (/^\d{1,6}$/.test(val) && Number(val) >= 1), {
+      message: 'Le nombre de participants doit être un nombre entier positif.',
+    })
+    .transform((val) => (val === '' ? null : Number(val))),
+}).superRefine((value, ctx) => {
+  if (value.subject !== 'invitation') {
+    return;
+  }
+  const required: Array<[keyof typeof value, string]> = [
+    ['eventName', 'Veuillez indiquer le nom de l’événement.'],
+    ['eventDate', 'Veuillez indiquer la date souhaitée.'],
+    ['eventLocation', 'Veuillez indiquer le lieu de l’événement.'],
+  ];
+  for (const [field, message] of required) {
+    if (!value[field]) {
+      ctx.addIssue({ code: 'custom', path: [field], message });
+    }
+  }
 });
+
+/** Compose the stored/emailed message; invitation details are appended as labelled lines. */
+export function composeContactMessage(data: ContactFormInput): string {
+  if (data.subject !== 'invitation') {
+    return data.message;
+  }
+  const lines = [
+    `Nom de l’événement : ${data.eventName ?? ''}`,
+    `Date souhaitée : ${data.eventDate ?? ''}`,
+    `Lieu : ${data.eventLocation ?? ''}`,
+    `Nombre approximatif de participants : ${data.eventAttendees ?? 'Non précisé'}`,
+  ];
+  return `${data.message}\n\n${lines.join('\n')}`;
+}
 
 export type ContactFormInput = z.infer<typeof contactFormInputSchema>;
 
