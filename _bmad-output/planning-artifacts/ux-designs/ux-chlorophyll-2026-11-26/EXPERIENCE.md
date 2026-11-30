@@ -16,6 +16,17 @@ updated: 2026-11-27
 
 Boutique e-commerce **web responsive mobile-first** de **PARFUM DU CIEL** (*Ministère des Femmes*, sans application native V1) complétée par un **back-office privé mono-marchand** authentifié. L'interface associe le socle **shadcn/ui + Tailwind CSS** à la couche marque **Galerie Épure & Or Brossé + Rose poudré** et à l'architecture vitrine alignée sur `https://sheebytu.com/` définies dans `DESIGN.md`. `DESIGN.md` gouverne l'identité visuelle (couleurs, typographie, rayons, espacements, états visuels) ; ce document régit l'architecture d'information, les comportements, la gestion transactionnelle des stocks/précommandes, l'accessibilité et les parcours. Le périmètre catalogue simple, le paiement CB en euros (€) via PSP SAQ A / 3DS2, le régime fiscal micro-entreprise (`art. 293 B du CGI` par défaut) et les règles de stock/TTL (`10 min` par défaut) suivent contractuellement [SPEC.md](../../../specs/spec-ecommerce-agendas-calendriers/SPEC.md) et ses quatre documents compagnons.
 
+## Évolution — Site unique du ministère (2026-11-30)
+
+Cette section **remplace** les lignes `Accueil` et `barre-navigation-vitrine` de ce document pour le périmètre « site du ministère » (voir `sprint-change-proposal-2026-11-30.md`, `AD-13`). Le reste de la boutique est inchangé.
+
+- **Menu à 9 rubriques :** Accueil · À propos · Enseignements · Devant le trône · Formations · Actualités · Boutique · Nous soutenir · Nous contacter. La visibilité de chaque rubrique est configurable ; une rubrique non prête est **masquée** (jamais un lien mort ni « bientôt »).
+- **`Accueil` (`/`) :** images de foules, estrade, concerts, conférences et citations du ministère (visuels fournis par le client ; proposition d'image d'une mère serrant un orphelin), aperçu des conférences et retraites, accès à la boutique et lien sortant vers la chaîne YouTube. Plus de grille de produits sur l'accueil.
+- **`Boutique` (`/boutique`) :** reprend l'ancien accueil boutique (hero produits, pilules de catégories, grille, bandeau de suivi). `/collections/*`, `/produits/*`, `/commande`, `/suivi`, `/compte` ne changent pas d'adresse.
+- **`barre-navigation-vitrine` :** desktop = liens horizontaux des rubriques visibles + loupe, favoris, compte, panier ; mobile = burger ouvrant le `Sheet` des rubriques visibles.
+- **`barre-navigation-mobile-basse` :** inchangée (`Accueil`, `Boutique`, `Suivi`, `Panier`, `Menu`) ; `Accueil` mène à l'accueil du ministère et `Boutique` à `/boutique`.
+- **Vidéos et audios :** aperçu local puis chargement au clic (aucun traceur tiers avant le clic), lecteur audio utilisable au clavier.
+
 ## Information Architecture
 
 | Surface | Route / Accès | Objectif & capacités couvertes |

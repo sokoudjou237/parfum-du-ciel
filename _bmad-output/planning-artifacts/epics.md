@@ -56,6 +56,13 @@ Ce document fournit le découpage complet en épics et user stories de la boutiq
 - **FR28:** L'administratrice consulte l'annuaire unifié des clients (comptes + acheteurs invités consolidés par email) et des messages `/contact`, puis exécute export ou anonymisation RGPD sous contrainte de conservation comptable de 10 ans (`/admin/clients`) (`CAP-6`, `CAP-7`, `CAP-8`).
 - **FR29:** L'administratrice édite et planifie (`starts_at` / `ends_at`) les bannières à champs fixes (`bandeau-annonce`, `1–3` slides Hero desktop/mobile, `2–4` cartes *Collections* `3:4`) et édite avec prévisualisation les 5 pages informatives fixes (`/a-propos`, `/faq`, `/contact`, `/cgv`, `/mentions-legales`) dans `/admin/contenu` (`CAP-8`).
 - **FR30:** L'administratrice modère les avis clients dans `/admin/avis` (`Approuver` / `Rejeter`), provoquant l'actualisation immédiate des avis visibles et de la note moyenne sur les fiches produits (`CAP-11`).
+- **FR31:** Le site unique du ministère expose une navigation à 9 rubriques (Accueil, À propos, Enseignements, Devant le trône, Formations, Actualités, Boutique, Nous soutenir, Nous contacter) dont la visibilité est configurable : une rubrique non prête est masquée, jamais un lien mort ; la boutique reste accessible sous `/boutique` sans changer les adresses transactionnelles (`CAP-12`).
+- **FR32:** L'accueil `/` présente le ministère (images, citations, aperçu des conférences et retraites, accès à la boutique et à la chaîne YouTube) ; l'ancien accueil boutique devient `/boutique` (`CAP-12`, `CAP-1`).
+- **FR33:** La page `/a-propos` présente la vision, la mission et le fondement biblique du ministère, et `/contact` accepte les demandes d'invitation de la servante Déborah Giroux, les questions et les sujets de prière (`CAP-12`, `CAP-8`).
+- **FR34:** Les rubriques Enseignements et Devant le trône publient vidéos (YouTube sans suivi, chargement au clic), podcasts, prédications et prières audio, sans traceur tiers (`CAP-12`).
+- **FR35:** La rubrique Formations présente les formations au ministère (classes nouvelle naissance et maturité), les formations et retraites des chantres et les retraites (`CAP-12`).
+- **FR36:** La rubrique Actualités publie l'agenda (conférences, retraites, sorties, voyages), les galeries photos et les témoignages (`CAP-12`).
+- **FR37:** La rubrique Nous soutenir présente l'espace partenaire et permet un don (lien de paiement Stripe en V1, don natif ensuite) (`CAP-12`).
 
 ### NonFunctional Requirements
 
@@ -148,6 +155,13 @@ Ce document fournit le découpage complet en épics et user stories de la boutiq
 - **FR28:** Épic 4 - Annuaire clients unifié (comptes + invités + `/contact` RGPD) et anonymisation back-office sous rétention 10 ans (`/admin/clients`)
 - **FR29:** Épic 4 - Éditeur/planification bannières (`ANNOUNCEMENT`, `HERO 1–3`, `COLLECTION_CARD 2–4`) et 5 pages fixes avec prévisualisation (`/admin/contenu`, affichage public socle en Épic 1)
 - **FR30:** Épic 5 - File de modération avis clients (`/admin/avis` : `Approuver` / `Rejeter`) et invalidation cache produit
+- **FR31:** Épic 6 - Navigation 9 rubriques à visibilité configurable et `/boutique`
+- **FR32:** Épic 6 - Accueil du ministère
+- **FR33:** Épic 6 - À propos du ministère et contact d'invitation
+- **FR34:** Épic 7 - Enseignements et Devant le trône (médias sans traceur)
+- **FR35:** Épic 7 - Formations
+- **FR36:** Épic 7 - Actualités (agenda, galeries, témoignages)
+- **FR37:** Épic 8 - Nous soutenir (partenaires et dons)
 
 ## Epic List
 
@@ -170,6 +184,18 @@ La créatrice authentifiée dans son espace privé `/admin` pilote de bout en bo
 ### Épic 5 : Engagement Acheteuses — Wishlist / Favoris & Avis Clients Modérés
 Les visiteurs et clients conservent et retrouvent leurs créations préférées sur `/favoris` (persistance navigateur fusionnée à la connexion et nettoyée au titre du RGPD) et consultent ou déposent des avis notés `1–5` étoiles (*Achat vérifié* lorsque rattaché à une commande livrée/retirée), validés en amont depuis `/admin/avis` avant affichage public.
 **FRs couverts :** FR22, FR23, FR30
+
+### Épic 6 : Socle du site du ministère (V1, avant mise en production)
+Le site devient celui du ministère PARFUM DU CIEL : navigation à 9 rubriques à visibilité configurable, accueil du ministère, boutique sous `/boutique`, À propos et contact d'invitation, domaine `ministèreparfumduciel.com`, sans changer les adresses transactionnelles (collections, produits, commande, suivi, compte).
+**FRs couverts :** FR31, FR32, FR33
+
+### Épic 7 : Rubriques éditoriales du ministère (après la V1)
+Enseignements, Devant le trône, Formations et Actualités publient vidéos (YouTube sans suivi, chargement au clic), audios, agenda, galeries et témoignages, gérés par la créatrice depuis `/admin` sans développeur. Prérequis : téléversement présigné R2 (reporté de la Story 4.1).
+**FRs couverts :** FR34, FR35, FR36
+
+### Épic 8 : Nous soutenir — Partenaires et dons (plus tard)
+Page partenaires et don par lien de paiement Stripe en V1, puis don natif (reçu fiscal si applicable) et espace partenaire.
+**FRs couverts :** FR37
 
 ---
 
@@ -495,3 +521,153 @@ So that seuls des retours authentiques et respectueux apparaissent sur ma boutiq
 **When** Claire ouvre `/admin/avis` (`tableau-gestion-admin` paginé serveur avec onglets `En attente`, `Approuvés`, `Rejetés` et `modale-admin` focus `Annuler`), approuve ou rejette un avis, ou exécute une anonymisation RGPD client
 **Then** l'action `Approuver` ou `Rejeter` enregistre `moderated_by` et `moderated_at`, invalide immédiatement `CACHE_TAGS` (`AD-8`) pour mettre à jour la fiche `/produits/[slug]` et sa note moyenne sans redéploiement, et met à jour le compteur admin
 **And** lors d'une anonymisation RGPD (`Story 3.4` / `Story 4.6`), les avis liés passent `author_display_name = 'Client anonymisé'` avec `user_id = NULL` et `reviewer_identity_hash = NULL` (ou sont supprimés sur demande explicite d'effacement), le tout validé par tests Vitest et E2E Playwright sur `Flow 3` (`FR30`, `NFR2`, `NFR6`, `AD-7`, `AD-8`, `AD-12`, `UX-DR27`, `UX-DR29`, `UX-DR31`).
+
+---
+
+## Epic 6: Socle du site du ministère (V1, avant mise en production)
+
+Transformer le site en site unique du ministère PARFUM DU CIEL sans modifier les parcours d'achat : navigation à 9 rubriques, accueil du ministère, boutique sous `/boutique`, À propos et contact d'invitation, domaine de production.
+
+### Story 6.1: Navigation à 9 rubriques configurable et page `/boutique`
+
+As a visiteuse du site du ministère,
+I want naviguer entre les rubriques du ministère et la boutique sans jamais tomber sur un lien mort,
+So that je trouve l'information ou la boutique au même endroit.
+
+**Acceptance Criteria:**
+
+**Given** `barre-navigation-vitrine`, `barre-navigation-mobile-basse` (5 cibles : Accueil, Boutique, Suivi, Panier, Menu) et `pied-de-page` alimentés par une configuration de rubriques (libellé, adresse, visibilité) et la page `/boutique`
+**When** une rubrique est marquée non visible ou qu'une visiteuse ouvre le menu sur mobile ou desktop
+**Then** seules les rubriques visibles sont affichées ; `/boutique` reprend la grille, les catégories et le bandeau de suivi de l'ancien accueil ; `/collections/*`, `/produits/*`, `/commande`, `/suivi`, `/compte` et `/connexion` conservent leurs adresses ; la redirection du panier vide mène à `/boutique`
+**And** les suites Playwright (`cart`, `catalog`, `checkout`, `editorial`, `shell`) et Vitest sont adaptées et passent sur `320`/`375`/`1280 px` (`FR31`, `UX-DR1`, `UX-DR9`, `UX-DR10`).
+
+### Story 6.2: Accueil du ministère
+
+As a visiteuse,
+I want découvrir le ministère dès la page d'accueil,
+So that je comprenne sa mission avant de choisir une rubrique ou la boutique.
+
+**Acceptance Criteria:**
+
+**Given** l'accueil `/` composé de bannières à champs fixes (module éditorial existant), de citations et d'un aperçu des conférences et retraites
+**When** une visiteuse ouvre `/`
+**Then** elle voit les images et citations du ministère, un accès à la boutique (`/boutique`) et un lien sortant vers la chaîne YouTube sans embed ni traceur tiers, avec des visuels de remplacement tant que les images du client ne sont pas fournies
+**And** la page respecte la palette doré / blanc / rose, `prefers-reduced-motion` et ne déborde pas à `320 px` (`FR32`, `NFR6`, `UX-DR2`).
+
+### Story 6.3: À propos du ministère et contact d'invitation
+
+As a visiteuse ou organisatrice d'événement,
+I want comprendre la vision du ministère et inviter la servante Déborah Giroux,
+So that je puisse rejoindre le ministère ou l'inviter à intervenir.
+
+**Acceptance Criteria:**
+
+**Given** la page fixe `/a-propos` (contenu par défaut éditable) et le formulaire `/contact` existant
+**When** la visiteuse lit la page ou envoie une demande
+**Then** `/a-propos` présente la vision, la mission et le fondement biblique fournis par le client, et `/contact` propose les motifs « Inviter la servante Déborah Giroux » (fiche d'invitation), « Poser une question » et « Sujet de prière » avec validation Zod, limitation de débit et envoi à l'adresse d'alerte (`FR33`, `AD-11`).
+
+### Story 6.4: Domaine et mise en production du site unique
+
+As a créatrice,
+I want que le site soit accessible sous `ministèreparfumduciel.com` avec la version sans accent redirigée,
+So that les clientes arrivent toujours sur le bon site, avec des emails et paiements cohérents.
+
+**Acceptance Criteria:**
+
+**Given** l'accès au domaine fourni par le client (DNS, TLS Coolify) et les variables `NEXT_PUBLIC_SITE_URL`, `BETTER_AUTH_URL`, origines Stripe et domaine d'envoi Resend (SPF / DKIM)
+**When** le site est déployé
+**Then** `ministèreparfumduciel.com` (forme punycode) et `ministereparfumduciel.com` répondent en HTTPS avec redirection vers le domaine canonique, les emails et liens (suivi, reprise, réinitialisation) utilisent ce domaine, `robots` et sitemap sont corrects et un smoke test de bout en bout (achat de test) réussit (`NFR8`, `AD-10`).
+
+---
+
+## Epic 7: Rubriques éditoriales du ministère (après la V1)
+
+Publier les contenus du ministère (enseignements, prières, formations, actualités) et permettre à la créatrice de les gérer sans développeur.
+
+### Story 7.1: Modèle de contenu média sans traceur tiers
+
+As a créatrice,
+I want publier des vidéos et des audios sur le site,
+So that les visiteuses les consultent sans être suivies par des tiers.
+
+**Acceptance Criteria:**
+
+**Given** un modèle de contenu média (vidéo YouTube, audio hébergé sur R2, titre, description, date, rubrique) et la CSP étendue à `youtube-nocookie.com` en `frame-src` et à R2 en `media-src`
+**When** une visiteuse ouvre un contenu vidéo ou audio
+**Then** la vidéo n'est chargée qu'après un clic explicite sur un aperçu local, l'audio utilise un lecteur accessible au clavier, et aucun script ni cookie tiers n'est chargé avant ce clic (`FR34`, `NFR6`).
+
+### Story 7.2: Enseignements et Devant le trône
+
+As a visiteuse,
+I want écouter ou regarder les enseignements, louanges et prières,
+So that je suis nourrie spirituellement entre deux événements.
+
+**Acceptance Criteria:**
+
+**Given** les rubriques `/enseignements` et `/devant-le-trone` alimentées par le modèle de la Story 7.1
+**When** la visiteuse parcourt les listes (vidéos, podcasts, prédications audio ; musique d'adoration, prières proclamées, audios et écrites)
+**Then** les contenus sont triés, paginés et accessibles, avec transcription ou texte pour les prières écrites (`FR34`).
+
+### Story 7.3: Formations et retraites
+
+As a visiteuse,
+I want connaître les formations (nouvelle naissance, maturité, chantres) et les retraites,
+So that je choisis celles qui me concernent.
+
+**Acceptance Criteria:**
+
+**Given** la rubrique `/formations` à contenus structurés (classes, dates, lieu, public, inscription par contact)
+**When** la visiteuse consulte une formation ou une retraite
+**Then** elle voit le programme, les dates et un accès au formulaire de contact pour s'inscrire (`FR35`).
+
+### Story 7.4: Actualités (agenda, galeries, témoignages)
+
+As a visiteuse,
+I want suivre l'agenda et les témoignages du ministère,
+So that je reste informée des conférences, retraites et sorties.
+
+**Acceptance Criteria:**
+
+**Given** la rubrique `/actualites` (agenda, galeries photos optimisées, témoignages modérés)
+**When** la visiteuse ouvre une actualité
+**Then** les événements à venir sont affichés en premier, les galeries se chargent en différé et les images respectent la politique R2 (`FR36`).
+
+### Story 7.5: Gestion des contenus du ministère dans `/admin`
+
+As a créatrice,
+I want ajouter, modifier et dépublier ces contenus moi-même,
+So that le site vive sans développeur.
+
+**Acceptance Criteria:**
+
+**Given** `/admin/contenus` protégé par `requireAdmin()` et le téléversement présigné R2
+**When** la créatrice crée ou planifie un contenu
+**Then** il apparaît dans la bonne rubrique, avec invalidation de cache explicite et aperçu avant publication (`FR34`, `FR35`, `FR36`, `AD-6`, `AD-8`).
+
+---
+
+## Epic 8: Nous soutenir — Partenaires et dons (plus tard)
+
+### Story 8.1: Page « Nous soutenir » et don par lien Stripe
+
+As a visiteuse,
+I want soutenir le ministère par un don ou devenir partenaire,
+So that j'aide ses œuvres sociales.
+
+**Acceptance Criteria:**
+
+**Given** la page `/nous-soutenir` et un lien de paiement Stripe pour le don
+**When** la visiteuse clique sur « Faire un don »
+**Then** elle est dirigée vers la page de paiement Stripe hébergée (SAQ A) sans donnée bancaire sur le site, avec explication sur l'usage des dons (`FR37`).
+
+### Story 8.2: Don natif, reçu fiscal et espace partenaire
+
+As a partenaire,
+I want un don récurrent ou ponctuel suivi d'un reçu,
+So that je gère mon soutien dans la durée.
+
+**Acceptance Criteria:**
+
+**Given** le statut fiscal de l'association validé par le client et un module `donations` séparé des commandes
+**When** une donatrice paie un don
+**Then** le don est enregistré, un reçu est envoyé (reçu fiscal si l'association y est habilitée) et la donatrice retrouve ses dons dans un espace partenaire (`FR37`, `NFR6`).

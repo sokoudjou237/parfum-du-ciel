@@ -15,6 +15,8 @@ sources: []
 
 # Boutique E-commerce PARFUM DU CIEL — Agendas & Calendriers (Précommandes & Ventes Directes)
 
+> **Évolution (2026-11-30, voir `planning-artifacts/sprint-change-proposal-2026-11-30.md`).** Le site devient le site unique du ministère PARFUM DU CIEL (domaine `ministèreparfumduciel.com`) : la boutique décrite ci-dessous reste le périmètre de la V1 commerciale et devient la rubrique « Boutique » (`/boutique`) d'un site à 9 rubriques (`CAP-12`, Épics 6 à 8). Les règles de la boutique (stocks, paiement, fiscalité, RGPD) ne changent pas.
+
 ## Why
 
 La créatrice auto-entrepreneure de **PARFUM DU CIEL** (*Ministère des Femmes*) conçoit des agendas 2027 et des calendriers 2027 illustrés à la main et souhaite reprendre en direct son impression et sa distribution (environ 500 premières pièces au lancement avant l'ajout progressif d'accessoires pré-personnalisés) en lançant sa propre boutique en ligne avec paiement par carte bancaire. Le site doit permettre une phase de précommandes (préventes) avant réception physique des stocks puis basculer vers la vente classique, servir une clientèle à Toulouse, en France métropolitaine, à La Réunion et à l'international, et offrir un espace administrateur personnel sans développeur dans une mise en page inspirée de `https://sheebytu.com/` habillée aux couleurs blanc, doré et rose poudré du logo (`data/logo.jpeg`).
@@ -67,7 +69,7 @@ La créatrice auto-entrepreneure de **PARFUM DU CIEL** (*Ministère des Femmes*)
 
 - **Personnalisation client à la demande, variantes complexes et calendriers de l'Avent** : les créations et futurs accessoires (ex. gourdes) sont déjà personnalisés à l'avance par la créatrice ; aucune personnalisation par l'acheteur, déclinaison multi-attributs ni calendrier de l'Avent n'est géré en V1.
 - **Constructeur visuel libre (*page builder* drag-and-drop) et création illimitée de pages saisonnières** : en V1, l'édition éditoriale est bornée aux bannières/slides à champs fixes et pages informatives prédéfinies (évolution différée en V2).
-- **Modules communautaires & éditoriaux différés en V2 (Newsletter, Journal / Blog)** : bien que présents sur le site de référence `sheebytu.com`, ces deux modules restent hors périmètre V1 et sont réservés pour une phase V2 ultérieure (la **Liste d'envies / Wishlist** et les **Avis clients modérés** étant intégrés en V1 via `CAP-10` et `CAP-11`).
+- **Newsletter différée en V2** : elle reste hors périmètre V1 (la **Liste d'envies / Wishlist** et les **Avis clients modérés** étant intégrés en V1 via `CAP-10` et `CAP-11`). Le « Journal / Blog » est remplacé par les rubriques éditoriales du ministère (`CAP-12` : Enseignements, Devant le trône, Formations, Actualités), livrées après la V1 boutique (Épics 6 à 8) ; la composition libre de pages reste exclue.
 - **Moyens de paiement locaux africains et multi-devises en V1** : les paiements V1 sont uniquement en euro (€) par carte bancaire internationale ; les méthodes locales africaines (ex. Mobile Money) et multi-devises sont différées en V2.
 - **Place de marché multi-vendeurs** (boutique mono-marchand exploitée par la créatrice unique).
 - **Gestion de caisse physique (TPE)** (hors option de retrait web sur place à Toulouse).
