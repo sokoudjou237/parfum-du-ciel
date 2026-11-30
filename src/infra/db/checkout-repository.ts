@@ -2,6 +2,9 @@ import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import {
   categories,
   checkoutIntents,
+  orderItems,
+  orders,
+  paymentIncidents,
   productCategories,
   productImages,
   products,
@@ -12,6 +15,7 @@ import {
   shippingZones,
   stockReservations,
   storeSettings,
+  webhookEvents,
   type PromotionRow,
   type ShippingRateRow,
   type StoreSettingsRow,
@@ -24,6 +28,8 @@ import type {
   InsertCheckoutIntentRecord,
   InsertPromotionRedemptionRecord,
   InsertStockReservationRecord,
+  ProcessPaymentWebhookInput,
+  ProcessPaymentWebhookResult,
   PromotionUsageCounts,
   ReleaseCheckoutDraftResult,
 } from '@/modules/checkout-orders';
@@ -113,6 +119,299 @@ async function releaseSessionRowsInTx(
     releasedRedemptionsCount: releasedRedemptions.length,
     ...(releasedPaymentIntentIds.length > 0 ? { releasedPaymentIntentIds } : {}),
   };
+}
+
+async function processPaymentWebhookInTx(
+  tx: DrizzleTx,
+  input: ProcessPaymentWebhookInput,
+): Promise<ProcessPaymentWebhookResult> {
+  const { now } = input;
+
+  const journal = async (outcome: string): Promise<void> => {
+    await tx
+      .update(webhookEvents)
+      .set({ outcome })
+      .where(
+        and(
+          eq(webhookEvents.provider, input.provider),
+          eq(webhookEvents.eventId, input.eventId),
+        ),
+      );
+  };
+
+  const inserted = await tx
+    .insert(webhookEvents)
+    .values({
+      provider: input.provider,
+      eventId: input.eventId,
+      eventType: input.eventType,
+      paymentIntentId: input.paymentIntentId,
+      processedAt: now,
+    })
+    .onConflictDoNothing({ target: [webhookEvents.provider, webhookEvents.eventId] })
+    .returning({ id: webhookEvents.id });
+
+  if (inserted.length === 0) {
+    return { outcome: 'DUPLICATE' };
+  }
+
+  const [probe] = await tx
+    .select({ id: checkoutIntents.id })
+    .from(checkoutIntents)
+    .where(eq(checkoutIntents.paymentIntentId, input.paymentIntentId))
+    .limit(1);
+
+  if (!probe) {
+    await journal('IGNORED_NO_INTENT');
+    return { outcome: 'IGNORED_NO_INTENT' };
+  }
+
+  // Lock order: products (sorted by id) first, then the intent row.
+  const probeReservations = await tx
+    .select({ productId: stockReservations.productId })
+    .from(stockReservations)
+    .where(eq(stockReservations.checkoutIntentId, probe.id));
+  const productIds = Array.from(new Set(probeReservations.map((r) => r.productId))).sort(
+    (a, b) => a.localeCompare(b),
+  );
+
+  const lockedProducts =
+    input.action === 'CONFIRM' && productIds.length > 0
+      ? await tx
+          .select({
+            id: products.id,
+            stockQuantity: products.stockQuantity,
+            preorderSoldCount: products.preorderSoldCount,
+            preorderQuota: products.preorderQuota,
+          })
+          .from(products)
+          .where(inArray(products.id, productIds))
+          .orderBy(asc(products.id))
+          .for('update')
+      : [];
+
+  const [intent] = await tx
+    .select()
+    .from(checkoutIntents)
+    .where(eq(checkoutIntents.id, probe.id))
+    .limit(1)
+    .for('update');
+
+  if (!intent) {
+    await journal('IGNORED_NO_INTENT');
+    return { outcome: 'IGNORED_NO_INTENT' };
+  }
+
+  if (input.action === 'RELEASE') {
+    if (intent.status !== 'INITIATED' && intent.status !== 'PAYMENT_CREATED') {
+      await journal('IGNORED_INELIGIBLE');
+      return { outcome: 'IGNORED_INELIGIBLE' };
+    }
+    await tx
+      .update(stockReservations)
+      .set({ status: 'RELEASED', releasedAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(stockReservations.checkoutIntentId, intent.id),
+          eq(stockReservations.status, 'RESERVED'),
+        ),
+      );
+    await tx
+      .update(promotionRedemptions)
+      .set({ status: 'RELEASED', releasedAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(promotionRedemptions.checkoutIntentId, intent.id),
+          eq(promotionRedemptions.status, 'RESERVED'),
+        ),
+      );
+    await tx
+      .update(checkoutIntents)
+      .set({ status: 'RELEASED', releasedAt: now, updatedAt: now })
+      .where(eq(checkoutIntents.id, intent.id));
+    await journal('RELEASED');
+    return { outcome: 'RELEASED' };
+  }
+
+  // CONFIRM
+  if (intent.status !== 'PAYMENT_CREATED') {
+    await journal('IGNORED_INELIGIBLE');
+    return { outcome: 'IGNORED_INELIGIBLE' };
+  }
+
+  const reservations = await tx
+    .select()
+    .from(stockReservations)
+    .where(
+      and(
+        eq(stockReservations.checkoutIntentId, intent.id),
+        eq(stockReservations.status, 'RESERVED'),
+      ),
+    );
+
+  if (reservations.length === 0) {
+    await journal('IGNORED_INELIGIBLE');
+    return { outcome: 'IGNORED_INELIGIBLE' };
+  }
+
+  const productById = new Map(lockedProducts.map((p) => [p.id, p]));
+  const sufficient = reservations.every((r) => {
+    const product = productById.get(r.productId);
+    if (!product) {
+      return false;
+    }
+    return r.reservedPool === 'CLASSIC'
+      ? product.stockQuantity >= r.quantity
+      : product.preorderSoldCount + r.quantity <= product.preorderQuota;
+  });
+  if (!sufficient) {
+    await tx.insert(paymentIncidents).values({
+      kind: 'INSUFFICIENT_STOCK_AT_CONFIRM',
+      paymentIntentId: input.paymentIntentId,
+      checkoutIntentId: intent.id,
+      details: { eventId: input.eventId },
+      createdAt: now,
+    });
+    await journal('IGNORED_INSUFFICIENT_STOCK');
+    return { outcome: 'IGNORED_INSUFFICIENT_STOCK' };
+  }
+
+  if (
+    input.amountReceived === null ||
+    input.amountReceived !== intent.totalTtcCents ||
+    input.currency !== intent.currency
+  ) {
+    await tx.insert(paymentIncidents).values({
+      kind: 'AMOUNT_MISMATCH',
+      paymentIntentId: input.paymentIntentId,
+      checkoutIntentId: intent.id,
+      details: { eventId: input.eventId },
+      createdAt: now,
+    });
+    await journal('IGNORED_AMOUNT_MISMATCH');
+    return { outcome: 'IGNORED_AMOUNT_MISMATCH' };
+  }
+
+  for (const reservation of [...reservations].sort((a, b) =>
+    a.productId.localeCompare(b.productId),
+  )) {
+    if (reservation.reservedPool === 'CLASSIC') {
+      await tx
+        .update(products)
+        .set({
+          stockQuantity: sql`${products.stockQuantity} - ${reservation.quantity}`,
+          updatedAt: now,
+        })
+        .where(eq(products.id, reservation.productId));
+    } else {
+      await tx
+        .update(products)
+        .set({
+          preorderSoldCount: sql`${products.preorderSoldCount} + ${reservation.quantity}`,
+          updatedAt: now,
+        })
+        .where(eq(products.id, reservation.productId));
+    }
+  }
+
+  const hasPreorder = reservations.some((r) => r.reservedPool === 'PREORDER');
+  const trackingTokenHash = input.generateTrackingTokenHash();
+
+  let order: { id: string; orderNumber: string } | undefined;
+  for (let attempt = 0; attempt < 5 && !order; attempt += 1) {
+    const [created] = await tx
+      .insert(orders)
+      .values({
+        orderNumber: input.generateOrderNumber(now),
+        checkoutIntentId: intent.id,
+        userId: intent.userId,
+        guestEmail: intent.guestEmail,
+        status: hasPreorder ? 'PREORDER_PAID' : 'PAID',
+        orderType: intent.orderType,
+        consolidatedShipWindow: intent.consolidatedShipWindow,
+        paymentIntentId: input.paymentIntentId,
+        trackingTokenHash,
+        shippingZoneCode: intent.shippingZoneCode,
+        shippingCarrierMethod: intent.shippingCarrierMethod,
+        promoCode: intent.promoCode,
+        subtotalCents: intent.subtotalCents,
+        autoDiscountCents: intent.autoDiscountCents,
+        promoDiscountCents: intent.promoDiscountCents,
+        totalDiscountCents: intent.totalDiscountCents,
+        shippingCents: intent.shippingCents,
+        customsSurchargeCents: intent.customsSurchargeCents,
+        shippingTotalCents: intent.shippingTotalCents,
+        totalTtcCents: intent.totalTtcCents,
+        totalHtCents: intent.totalHtCents,
+        vatCents: intent.vatCents,
+        vatEnabled: intent.vatEnabled,
+        vatRateBps: intent.vatRateBps,
+        vatMention: intent.vatMention,
+        currency: intent.currency,
+        customerSnapshotJson: intent.customerSnapshotJson,
+        shippingSnapshotJson: intent.shippingSnapshotJson,
+        pricingSnapshotJson: intent.pricingSnapshotJson,
+        paidAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing({ target: orders.orderNumber })
+      .returning({ id: orders.id, orderNumber: orders.orderNumber });
+    order = created;
+  }
+  if (!order) {
+    throw new Error('Unable to allocate a unique order number');
+  }
+
+  const poolByProduct = new Map(reservations.map((r) => [r.productId, r.reservedPool]));
+  if (intent.itemsSnapshotJson.length > 0) {
+    await tx.insert(orderItems).values(
+      intent.itemsSnapshotJson.map((item) => ({
+        orderId: order.id,
+        productId: item.productId,
+        slug: item.slug,
+        sku: item.sku,
+        title: item.title,
+        unitPriceCents: item.unitPriceCents,
+        quantity: item.quantity,
+        reservedPool: poolByProduct.get(item.productId) ?? item.reservedPool,
+        shipWindow: item.shipWindow,
+        weightGrams: item.weightGrams,
+        shippingFormat: item.shippingFormat,
+        lineSubtotalCents: item.lineSubtotalCents,
+        lineAutoDiscountCents: item.lineAutoDiscountCents,
+        linePromoDiscountCents: item.linePromoDiscountCents,
+        lineTotalCents: item.lineTotalCents,
+        createdAt: now,
+      })),
+    );
+  }
+
+  await tx
+    .update(stockReservations)
+    .set({ status: 'CONFIRMED', updatedAt: now })
+    .where(
+      and(
+        eq(stockReservations.checkoutIntentId, intent.id),
+        eq(stockReservations.status, 'RESERVED'),
+      ),
+    );
+  await tx
+    .update(promotionRedemptions)
+    .set({ status: 'CONFIRMED', orderId: order.id, confirmedAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(promotionRedemptions.checkoutIntentId, intent.id),
+        eq(promotionRedemptions.status, 'RESERVED'),
+      ),
+    );
+  await tx
+    .update(checkoutIntents)
+    .set({ status: 'CONFIRMED', confirmedAt: now, updatedAt: now })
+    .where(eq(checkoutIntents.id, intent.id));
+
+  await journal('ORDER_CREATED');
+  return { outcome: 'ORDER_CREATED', orderId: order.id, orderNumber: order.orderNumber };
 }
 
 function createTxContext(tx: DrizzleTx): CheckoutReservationTransactionContext {
@@ -503,6 +802,16 @@ export function createPgCheckoutRepository(): CheckoutRepository {
         await acquireSessionAdvisoryLock(tx, sessionTokenHash);
         return releaseSessionRowsInTx(tx, sessionTokenHash, now);
       });
+    },
+
+    async processPaymentWebhook(
+      input: ProcessPaymentWebhookInput,
+    ): Promise<ProcessPaymentWebhookResult> {
+      const db = getDb();
+      if (!db) {
+        throw new Error('DATABASE_URL is not configured');
+      }
+      return db.transaction(async (tx) => processPaymentWebhookInTx(tx, input));
     },
 
     async attachPaymentIntent(params: {

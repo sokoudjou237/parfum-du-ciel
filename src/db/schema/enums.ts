@@ -70,3 +70,14 @@ export const promotionRedemptionStatusEnum = pgEnum('promotion_redemption_status
 ]);
 export type PromotionRedemptionStatus =
   (typeof promotionRedemptionStatusEnum.enumValues)[number];
+
+export const orderStatusEnum = pgEnum('order_status', [
+  'PAID',
+  'PREORDER_PAID',
+  'PREPARING',
+  'SHIPPED',
+  'DELIVERED',
+  'CANCELED',
+  'REFUNDED',
+]);
+export type OrderStatus = (typeof orderStatusEnum.enumValues)[number];

@@ -142,8 +142,41 @@ export interface CheckoutRepository {
     checkoutIntentId: string;
     now: Date;
   }): Promise<boolean>;
+  processPaymentWebhook?(
+    input: ProcessPaymentWebhookInput,
+  ): Promise<ProcessPaymentWebhookResult>;
   findLatestCheckoutIntentBySession?(params: {
     sessionTokenHash: string;
     checkoutIntentId?: string | null;
   }): Promise<CheckoutIntentStatusRecord | null>;
+}
+
+export type PaymentWebhookAction = 'CONFIRM' | 'RELEASE';
+
+export interface ProcessPaymentWebhookInput {
+  provider: string;
+  eventId: string;
+  eventType: string;
+  paymentIntentId: string;
+  action: PaymentWebhookAction;
+  amountReceived: number | null;
+  currency: string | null;
+  now: Date;
+  generateOrderNumber: (now: Date) => string;
+  generateTrackingTokenHash: () => string;
+}
+
+export type PaymentWebhookOutcome =
+  | 'DUPLICATE'
+  | 'ORDER_CREATED'
+  | 'RELEASED'
+  | 'IGNORED_NO_INTENT'
+  | 'IGNORED_INELIGIBLE'
+  | 'IGNORED_INSUFFICIENT_STOCK'
+  | 'IGNORED_AMOUNT_MISMATCH';
+
+export interface ProcessPaymentWebhookResult {
+  outcome: PaymentWebhookOutcome;
+  orderId?: string;
+  orderNumber?: string;
 }

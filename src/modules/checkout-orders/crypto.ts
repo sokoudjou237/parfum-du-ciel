@@ -172,3 +172,23 @@ export function verifyCheckoutSessionCookie(
     return null;
   }
 }
+
+const CROCKFORD_BASE32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+/**
+ * Random, non-sequential public order number: `CMD-AAAA-[10 Base32 Crockford]`.
+ */
+export function generateOrderNumber(now: Date = new Date()): string {
+  const bytes = randomBytes(10);
+  let suffix = '';
+  for (const byte of bytes) {
+    suffix += CROCKFORD_BASE32[byte & 31];
+  }
+  return `CMD-${now.getUTCFullYear()}-${suffix}`;
+}
+
+/** 256-bit order tracking token; only the SHA-256 hash is persisted. */
+export function generateTrackingToken(): { rawToken: string; tokenHash: string } {
+  const rawToken = randomBytes(32).toString('hex');
+  return { rawToken, tokenHash: sha256Hex(rawToken) };
+}

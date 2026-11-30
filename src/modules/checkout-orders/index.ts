@@ -30,7 +30,9 @@ import {
   CHECKOUT_SESSION_COOKIE_NAME,
   computeCustomerKeyHash,
   generateCheckoutSessionToken,
+  generateOrderNumber,
   generateRecoveryToken,
+  generateTrackingToken,
   isProductionRuntime,
   resolveCheckoutHmacSecret,
   sha256Hex,
@@ -45,6 +47,10 @@ import type {
   InsertCheckoutIntentRecord,
   InsertPromotionRedemptionRecord,
   InsertStockReservationRecord,
+  PaymentWebhookAction,
+  PaymentWebhookOutcome,
+  ProcessPaymentWebhookInput,
+  ProcessPaymentWebhookResult,
   PromotionUsageCounts,
 } from './repository';
 import {
@@ -71,6 +77,8 @@ import {
 
 export {
   CHECKOUT_SESSION_COOKIE_NAME,
+  generateOrderNumber,
+  generateTrackingToken,
   MAX_CHECKOUT_UNITS_PER_SESSION,
   checkoutCustomerInputSchema,
   checkoutShippingSelectionInputSchema,
@@ -88,6 +96,10 @@ export {
 };
 
 export type {
+  PaymentWebhookAction,
+  PaymentWebhookOutcome,
+  ProcessPaymentWebhookInput,
+  ProcessPaymentWebhookResult,
   CheckoutCustomerInput,
   CheckoutErrorDetails,
   CheckoutErrorReason,
@@ -140,7 +152,23 @@ export interface CheckoutOrdersModule {
     },
     now?: Date,
   ): Promise<CheckoutOrderResult<CheckoutPaymentStatusResult>>;
+  handleStripeWebhook(
+    rawBody: string,
+    signatureHeader: string | null,
+    now?: Date,
+  ): Promise<StripeWebhookResult>;
 }
+
+export type StripeWebhookResult =
+  | { ok: true; handled: boolean; duplicate: boolean; outcome: PaymentWebhookOutcome | 'UNHANDLED_TYPE' }
+  | { ok: false; code: 'INVALID_SIGNATURE' | 'INTERNAL_ERROR' };
+
+const STRIPE_PROVIDER = 'stripe';
+const WEBHOOK_ACTIONS: Record<string, PaymentWebhookAction> = {
+  'payment_intent.succeeded': 'CONFIRM',
+  'payment_intent.payment_failed': 'RELEASE',
+  'payment_intent.canceled': 'RELEASE',
+};
 
 export interface CheckoutOrdersModuleDeps {
   repository: CheckoutRepository;
@@ -1144,6 +1172,71 @@ export function createCheckoutOrdersModule(
           'INTERNAL_ERROR',
           'Impossible de vérifier le statut du paiement pour le moment.',
         );
+      }
+    },
+
+    async handleStripeWebhook(
+      rawBody: string,
+      signatureHeader: string | null,
+      now: Date = new Date(),
+    ): Promise<StripeWebhookResult> {
+      if (!deps.paymentProvider || !deps.repository.processPaymentWebhook) {
+        console.error('[checkout-orders] webhook handling is not configured');
+        return { ok: false, code: 'INTERNAL_ERROR' };
+      }
+      if (!signatureHeader || signatureHeader.trim().length === 0) {
+        return { ok: false, code: 'INVALID_SIGNATURE' };
+      }
+
+      let event: Awaited<ReturnType<PaymentProvider['verifyWebhook']>>;
+      try {
+        event = await deps.paymentProvider.verifyWebhook(rawBody, signatureHeader);
+      } catch (error) {
+        if (error instanceof Error && /not configured/i.test(error.message)) {
+          console.error('[checkout-orders] webhook secret is not configured');
+          return { ok: false, code: 'INTERNAL_ERROR' };
+        }
+        return { ok: false, code: 'INVALID_SIGNATURE' };
+      }
+
+      const action = WEBHOOK_ACTIONS[event.type];
+      if (!action || !event.paymentIntentId) {
+        return { ok: true, handled: false, duplicate: false, outcome: 'UNHANDLED_TYPE' };
+      }
+
+      try {
+        const result = await deps.repository.processPaymentWebhook({
+          provider: STRIPE_PROVIDER,
+          eventId: event.eventId,
+          eventType: event.type,
+          paymentIntentId: event.paymentIntentId,
+          action,
+          amountReceived:
+            typeof event.payload.amount_received === 'number'
+              ? event.payload.amount_received
+              : null,
+          currency:
+            typeof event.payload.currency === 'string'
+              ? event.payload.currency.toLowerCase()
+              : null,
+          now,
+          generateOrderNumber,
+          generateTrackingTokenHash: () => generateTrackingToken().tokenHash,
+        });
+        if (result.outcome.startsWith('IGNORED_')) {
+          console.error(`[checkout-orders] webhook ${event.type} not applied: ${result.outcome}`);
+        }
+        return {
+          ok: true,
+          handled: true,
+          duplicate: result.outcome === 'DUPLICATE',
+          outcome: result.outcome,
+        };
+      } catch {
+        console.error(
+          `[checkout-orders] webhook processing failed (event ${event.eventId})`,
+        );
+        return { ok: false, code: 'INTERNAL_ERROR' };
       }
     },
   };
