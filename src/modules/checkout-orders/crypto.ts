@@ -226,3 +226,90 @@ export function verifyCronSecret(
   const expected = createHash('sha256').update(expectedSecret, 'utf8').digest();
   return timingSafeEqual(provided, expected);
 }
+
+export const TRACKING_PROOF_COOKIE_NAME = 'tracking_proof';
+export const TRACKING_PROOF_MAX_AGE_MS = 15 * 60 * 1_000;
+export const TRACKING_PROOF_FUTURE_SKEW_MS = 60 * 1_000;
+
+export interface TrackingProofCookiePayload {
+  orderId: string;
+  issuedAt: number;
+}
+
+/** Signs a tracking proof cookie as `base64url(JSON).hmacHex` (scope: one `orderId`). */
+export function signTrackingProofCookie(
+  payload: TrackingProofCookiePayload,
+  hmacSecret: string,
+): string {
+  const encodedPayload = Buffer.from(
+    JSON.stringify({ orderId: payload.orderId, issuedAt: payload.issuedAt }),
+    'utf8',
+  ).toString('base64url');
+  const signatureHex = createHmac('sha256', hmacSecret)
+    .update(`tracking-proof:${encodedPayload}`, 'utf8')
+    .digest('hex');
+  return `${encodedPayload}.${signatureHex}`;
+}
+
+/**
+ * Verifies a tracking proof cookie in constant time. Returns `null` when missing,
+ * malformed, tampered, expired (15 min) or issued for another order.
+ */
+export function verifyTrackingProofCookie(
+  rawCookieValue: string | null | undefined,
+  hmacSecret: string,
+  expectedOrderId: string,
+  nowMs: number = Date.now(),
+): TrackingProofCookiePayload | null {
+  if (typeof rawCookieValue !== 'string' || rawCookieValue.length === 0) {
+    return null;
+  }
+  const parts = rawCookieValue.split('.');
+  if (parts.length !== 2) {
+    return null;
+  }
+  const [encodedPayload, providedHex] = parts;
+  if (!encodedPayload || !providedHex || !/^[0-9a-f]{64}$/i.test(providedHex)) {
+    return null;
+  }
+  const expectedHex = createHmac('sha256', hmacSecret)
+    .update(`tracking-proof:${encodedPayload}`, 'utf8')
+    .digest('hex');
+  const providedBuf = Buffer.from(providedHex.toLowerCase(), 'hex');
+  const expectedBuf = Buffer.from(expectedHex, 'hex');
+  if (
+    providedBuf.length !== expectedBuf.length ||
+    !timingSafeEqual(providedBuf, expectedBuf)
+  ) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(encodedPayload, 'base64url').toString('utf8'),
+    ) as unknown;
+    if (!parsed || typeof parsed !== 'object') {
+      return null;
+    }
+    const candidate = parsed as Record<string, unknown>;
+    if (
+      typeof candidate.orderId !== 'string' ||
+      candidate.orderId !== expectedOrderId ||
+      typeof candidate.issuedAt !== 'number' ||
+      !Number.isFinite(candidate.issuedAt) ||
+      candidate.issuedAt > nowMs + TRACKING_PROOF_FUTURE_SKEW_MS ||
+      nowMs - candidate.issuedAt > TRACKING_PROOF_MAX_AGE_MS
+    ) {
+      return null;
+    }
+    return { orderId: candidate.orderId, issuedAt: candidate.issuedAt };
+  } catch {
+    return null;
+  }
+}
+
+/** Constant-time string equality (both sides hashed so lengths always match). */
+export function safeEqualStrings(a: string, b: string): boolean {
+  const left = createHash('sha256').update(a, 'utf8').digest();
+  const right = createHash('sha256').update(b, 'utf8').digest();
+  return timingSafeEqual(left, right);
+}

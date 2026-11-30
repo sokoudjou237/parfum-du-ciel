@@ -40,6 +40,8 @@ import type {
   RecoveryIntentRecord,
   ReleaseCheckoutDraftResult,
   ResolvePaymentIncidentInput,
+  TrackingLookupKey,
+  TrackingOrderRecord,
 } from '@/modules/checkout-orders';
 import type {
   CartProductRecord,
@@ -1281,6 +1283,56 @@ export function createPgCheckoutRepository(): CheckoutRepository {
 
         return true;
       });
+    },
+
+    async findOrderForTracking(key: TrackingLookupKey): Promise<TrackingOrderRecord | null> {
+      const db = getDb();
+      if (!db) {
+        throw new Error('DATABASE_URL is not configured');
+      }
+      const where =
+        'orderNumber' in key
+          ? eq(orders.orderNumber, key.orderNumber)
+          : eq(orders.trackingTokenHash, key.trackingTokenHash);
+      const [order] = await db.select().from(orders).where(where).limit(1);
+      if (!order) {
+        return null;
+      }
+      const lines = await db
+        .select()
+        .from(orderItems)
+        .where(eq(orderItems.orderId, order.id))
+        .orderBy(asc(orderItems.createdAt), asc(orderItems.title));
+      const customer = order.customerSnapshotJson;
+      return {
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        status: order.status,
+        orderType: order.orderType,
+        consolidatedShipWindow: order.consolidatedShipWindow,
+        guestEmail: order.guestEmail,
+        customerEmail: customer.email,
+        firstName: customer.firstName,
+        lastName: customer.lastName,
+        addressLine1: customer.addressLine1,
+        addressLine2: customer.addressLine2,
+        postalCode: customer.postalCode,
+        city: customer.city,
+        countryCode: customer.countryCode,
+        carrierMethod: order.shippingCarrierMethod,
+        shippingLabel: order.shippingSnapshotJson.label,
+        paymentIntentId: order.paymentIntentId,
+        receiptUrl: order.receiptUrl,
+        totalTtcCents: order.totalTtcCents,
+        paidAt: order.paidAt,
+        lines: lines.map((line) => ({
+          title: line.title,
+          quantity: line.quantity,
+          lineTotalCents: line.lineTotalCents,
+          reservedPool: line.reservedPool,
+          shipWindow: line.shipWindow,
+        })),
+      };
     },
 
     async findOrderEmailData(orderId: string): Promise<OrderEmailRecord | null> {

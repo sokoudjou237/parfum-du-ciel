@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import type {
   CheckoutCustomerSnapshot,
   CheckoutIntentItemSnapshot,
@@ -37,12 +38,27 @@ import {
   deriveTrackingToken,
   isProductionRuntime,
   resolveCheckoutHmacSecret,
+  safeEqualStrings,
   sha256Hex,
   signCheckoutSessionCookie,
+  signTrackingProofCookie,
+  TRACKING_PROOF_COOKIE_NAME,
+  TRACKING_PROOF_MAX_AGE_MS,
   verifyCheckoutSessionCookie,
   verifyCronSecret,
+  verifyTrackingProofCookie,
   type CheckoutSessionCookiePayload,
 } from './crypto';
+import {
+  TRACKING_STATUS_LABELS,
+  trackingStatusLabel,
+  type TrackingDetail,
+  type TrackingLookupKey,
+  type TrackingOrderRecord,
+  type TrackingSummary,
+  type TrackingTokenResult,
+  type TrackingVerifiedResult,
+} from './tracking';
 import type {
   CheckoutIntentStatusRecord,
   CheckoutRepository,
@@ -88,6 +104,11 @@ import {
 
 export {
   CHECKOUT_SESSION_COOKIE_NAME,
+  TRACKING_PROOF_COOKIE_NAME,
+  TRACKING_STATUS_LABELS,
+  trackingStatusLabel,
+  signTrackingProofCookie,
+  verifyTrackingProofCookie,
   generateOrderNumber,
   deriveRecoveryToken,
   deriveTrackingToken,
@@ -109,6 +130,10 @@ export {
 };
 
 export type {
+  TrackingDetail,
+  TrackingSummary,
+  TrackingTokenResult,
+  TrackingVerifiedResult,
   LowStockCrossing,
   PaymentWebhookAction,
   PaymentWebhookOutcome,
@@ -137,6 +162,8 @@ export type {
   InsertStockReservationRecord,
   PromotionUsageCounts,
   RecoveryIntentRecord,
+  TrackingLookupKey,
+  TrackingOrderRecord,
   ReleaseCheckoutDraftInput,
   ReleaseCheckoutDraftResult,
   ReserveCheckoutIntentInput,
@@ -176,7 +203,48 @@ export interface InitiatePaymentContext {
   now?: Date;
 }
 
+export const TRACKING_RATE_LIMIT_MAX = 10;
+export const TRACKING_RATE_LIMIT_WINDOW_SECONDS = 15 * 60;
+
+const TRACKING_TOKEN_REGEX = /^[0-9a-f]{64}$/;
+const TRACKING_ORDER_NUMBER_REGEX = /^CMD(\d{4})([0-9A-HJKMNP-TV-Z]{10})$/;
+const TRACKING_DUMMY_VALUE = 'dummy-tracking-value@invalid';
+
+const trackingSecondarySchema = z.string().trim().min(3).max(254);
+const trackingSearchSchema = z.object({
+  orderNumber: z.string().trim().min(1).max(64),
+  secondary: trackingSecondarySchema,
+});
+
+/** `CMD-AAAA-XXXXXXXXXX` canonical form, tolerating case, spaces and dashes. */
+export function normalizeTrackingOrderNumber(raw: string): string | null {
+  const compact = raw.toUpperCase().replace(/[\s-]+/g, '');
+  const match = TRACKING_ORDER_NUMBER_REGEX.exec(compact);
+  return match ? `CMD-${match[1]}-${match[2]}` : null;
+}
+
+export interface TrackingContext {
+  clientIpKey: string;
+  now?: Date;
+}
+
 export interface CheckoutOrdersModule {
+  /** `/suivi`: order number + (email | postal code). Neutral on any refusal. */
+  lookupTrackingByOrderNumber(
+    rawInput: unknown,
+    context: TrackingContext,
+  ): Promise<TrackingVerifiedResult>;
+  /** `/suivi/[token]` render: summary only, detail when a valid proof cookie is given. */
+  lookupTrackingByToken(
+    rawToken: string,
+    context: { proofCookie?: string | null; now?: Date },
+  ): Promise<TrackingTokenResult>;
+  /** `/suivi/[token]` secondary verification (email | postal code). */
+  verifyTrackingSecondary(
+    rawToken: string,
+    rawSecondary: unknown,
+    context: TrackingContext,
+  ): Promise<TrackingVerifiedResult>;
   reserveCheckoutIntent(
     rawInput: unknown,
     now?: Date,
@@ -929,6 +997,143 @@ export function createCheckoutOrdersModule(
 
   const STRIPE_RECEIPT_URL_PREFIX = 'https://pay.stripe.com/';
 
+  // ---- Guest tracking (anti-enumeration) ----
+
+  function trackingSecret(): string {
+    return deps.getHmacSecret ? deps.getHmacSecret() : resolveCheckoutHmacSecret();
+  }
+
+  /** Compares email (contains `@`) or postal code in constant time. Always does the same work. */
+  function matchesSecondary(order: TrackingOrderRecord | null, rawSecondary: string): boolean {
+    const candidate = rawSecondary.trim();
+    const isEmail = candidate.includes('@');
+    const provided = isEmail
+      ? normalizeGuestEmail(candidate)
+      : candidate.replace(/\s+/g, '').toUpperCase();
+    const expectedA = order
+      ? isEmail
+        ? normalizeGuestEmail(order.guestEmail)
+        : order.postalCode.replace(/\s+/g, '').toUpperCase()
+      : TRACKING_DUMMY_VALUE;
+    const expectedB = order
+      ? isEmail
+        ? normalizeGuestEmail(order.customerEmail)
+        : expectedA
+      : TRACKING_DUMMY_VALUE;
+    const a = safeEqualStrings(provided, expectedA);
+    const b = safeEqualStrings(provided, expectedB);
+    return order !== null && (a || b);
+  }
+
+  function toTrackingSummary(order: TrackingOrderRecord): TrackingSummary {
+    return {
+      orderNumber: order.orderNumber,
+      status: order.status,
+      statusLabel: trackingStatusLabel(order.status),
+      isPreorder: order.status === 'PREORDER_PAID',
+      consolidatedShipWindow: order.consolidatedShipWindow,
+      lines: order.lines.map((line) => ({
+        title: line.title,
+        quantity: line.quantity,
+        lineTotalCents: line.lineTotalCents,
+        shipWindow: line.shipWindow,
+      })),
+    };
+  }
+
+  async function ensureReceiptUrl(order: TrackingOrderRecord): Promise<string | null> {
+    if (order.receiptUrl) {
+      return order.receiptUrl;
+    }
+    if (!deps.paymentProvider || !deps.repository.setOrderReceiptUrl) {
+      return null;
+    }
+    try {
+      const url = await deps.paymentProvider.getReceiptUrl(order.paymentIntentId);
+      if (!url || !url.startsWith(STRIPE_RECEIPT_URL_PREFIX)) {
+        return null;
+      }
+      await deps.repository.setOrderReceiptUrl({ orderId: order.orderId, receiptUrl: url });
+      return url;
+    } catch {
+      console.warn('[checkout-orders] on-demand Stripe receipt failed');
+      return null;
+    }
+  }
+
+  async function toTrackingDetail(order: TrackingOrderRecord): Promise<TrackingDetail> {
+    const receiptUrl = await ensureReceiptUrl(order);
+    let pickup: TrackingDetail['pickup'] = null;
+    if (order.carrierMethod === 'LOCAL_PICKUP') {
+      try {
+        const settings = await deps.getStoreSettings();
+        pickup = {
+          address: settings.pickupAddress,
+          instructions: settings.pickupInstructions,
+        };
+      } catch {
+        pickup = null;
+      }
+    }
+    return {
+      ...toTrackingSummary(order),
+      totalTtcCents: order.totalTtcCents,
+      paidAt: order.paidAt.toISOString(),
+      address: {
+        fullName: `${order.firstName} ${order.lastName}`.trim(),
+        line1: order.addressLine1,
+        line2: order.addressLine2,
+        postalCode: order.postalCode,
+        city: order.city,
+        countryCode: order.countryCode,
+      },
+      shippingLabel: order.shippingLabel,
+      pickup,
+      receiptUrl,
+    };
+  }
+
+  async function verifiedResult(
+    order: TrackingOrderRecord,
+    now: Date,
+  ): Promise<TrackingVerifiedResult> {
+    const detail = await toTrackingDetail(order);
+    const value = signTrackingProofCookie(
+      { orderId: order.orderId, issuedAt: now.getTime() },
+      trackingSecret(),
+    );
+    return {
+      kind: 'verified',
+      detail,
+      proofCookie: { value, maxAgeSeconds: Math.floor(TRACKING_PROOF_MAX_AGE_MS / 1000) },
+    };
+  }
+
+  /** Per-IP bucket, then per-order-identity bucket (computed from the input, not from the DB). */
+  async function consumeTrackingAttempt(
+    context: TrackingContext,
+    now: Date,
+    orderIdentity: string,
+  ): Promise<boolean> {
+    const store = deps.rateLimitStore!;
+    const ip = await store.consume({
+      key: buildRateLimitKey('order-tracking', context.clientIpKey),
+      limit: TRACKING_RATE_LIMIT_MAX,
+      windowSeconds: TRACKING_RATE_LIMIT_WINDOW_SECONDS,
+      now,
+    });
+    if (!ip.allowed) {
+      return false;
+    }
+    const perOrder = await store.consume({
+      key: buildRateLimitKey('order-tracking-order', sha256Hex(orderIdentity)),
+      limit: TRACKING_RATE_LIMIT_MAX,
+      windowSeconds: TRACKING_RATE_LIMIT_WINDOW_SECONDS,
+      now,
+    });
+    return perOrder.allowed;
+  }
+
   /** Best-effort, post-commit: never throws, never logs PII. */
   async function recordStripeReceipt(orderId: string, paymentIntentId: string): Promise<void> {
     try {
@@ -1521,6 +1726,104 @@ export function createCheckoutOrdersModule(
           'INTERNAL_ERROR',
           'Impossible de vérifier le statut du paiement pour le moment.',
         );
+      }
+    },
+
+    async lookupTrackingByOrderNumber(rawInput, context) {
+      const now = context.now ?? new Date();
+      if (!deps.rateLimitStore || !deps.repository.findOrderForTracking) {
+        console.error('[checkout-orders] tracking dependencies not configured');
+        return { kind: 'error' };
+      }
+      try {
+        const parsed = trackingSearchSchema.safeParse(rawInput);
+        const orderNumber = parsed.success
+          ? normalizeTrackingOrderNumber(parsed.data.orderNumber)
+          : null;
+        const identity =
+          orderNumber ??
+          (parsed.success ? `raw:${parsed.data.orderNumber.toUpperCase()}` : 'raw:invalid');
+        if (!(await consumeTrackingAttempt(context, now, `order:${identity}`))) {
+          return { kind: 'rate_limited' };
+        }
+        if (!parsed.success || !orderNumber) {
+          // Equivalent work for malformed input, then the same neutral answer.
+          matchesSecondary(null, parsed.success ? parsed.data.secondary : TRACKING_DUMMY_VALUE);
+          return { kind: 'neutral' };
+        }
+        const order = await deps.repository.findOrderForTracking({ orderNumber });
+        const matched = matchesSecondary(order, parsed.data.secondary);
+        if (!order || !matched) {
+          return { kind: 'neutral' };
+        }
+        return await verifiedResult(order, now);
+      } catch {
+        console.error('[checkout-orders] lookupTrackingByOrderNumber failed');
+        return { kind: 'error' };
+      }
+    },
+
+    async lookupTrackingByToken(rawToken, context) {
+      const now = context.now ?? new Date();
+      if (!deps.repository.findOrderForTracking) {
+        console.error('[checkout-orders] tracking dependencies not configured');
+        return { kind: 'error' };
+      }
+      try {
+        if (typeof rawToken !== 'string' || !TRACKING_TOKEN_REGEX.test(rawToken)) {
+          return { kind: 'neutral' };
+        }
+        const order = await deps.repository.findOrderForTracking({
+          trackingTokenHash: sha256Hex(rawToken),
+        });
+        if (!order) {
+          return { kind: 'neutral' };
+        }
+        const proof = verifyTrackingProofCookie(
+          context.proofCookie,
+          trackingSecret(),
+          order.orderId,
+          now.getTime(),
+        );
+        if (proof) {
+          return { kind: 'verified', detail: await toTrackingDetail(order) };
+        }
+        return { kind: 'unverified', summary: toTrackingSummary(order) };
+      } catch {
+        console.error('[checkout-orders] lookupTrackingByToken failed');
+        return { kind: 'error' };
+      }
+    },
+
+    async verifyTrackingSecondary(rawToken, rawSecondary, context) {
+      const now = context.now ?? new Date();
+      if (!deps.rateLimitStore || !deps.repository.findOrderForTracking) {
+        console.error('[checkout-orders] tracking dependencies not configured');
+        return { kind: 'error' };
+      }
+      try {
+        if (!(await consumeTrackingAttempt(context, now, `token:${String(rawToken)}`))) {
+          return { kind: 'rate_limited' };
+        }
+        const secondary = trackingSecondarySchema.safeParse(rawSecondary);
+        const tokenOk = typeof rawToken === 'string' && TRACKING_TOKEN_REGEX.test(rawToken);
+        const order =
+          tokenOk
+            ? await deps.repository.findOrderForTracking({
+                trackingTokenHash: sha256Hex(rawToken),
+              })
+            : null;
+        const matched = matchesSecondary(
+          order,
+          secondary.success ? secondary.data : TRACKING_DUMMY_VALUE,
+        );
+        if (!order || !secondary.success || !matched) {
+          return { kind: 'neutral' };
+        }
+        return await verifiedResult(order, now);
+      } catch {
+        console.error('[checkout-orders] verifyTrackingSecondary failed');
+        return { kind: 'error' };
       }
     },
 

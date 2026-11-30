@@ -108,6 +108,23 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: '/suivi/:path*',
+        headers: [{ key: 'Cache-Control', value: 'no-store' }],
+      },
+      {
+        source: '/suivi/:token*',
+        headers: [
+          {
+            key: 'Referrer-Policy',
+            value: 'no-referrer',
+          },
+          {
+            key: 'X-Robots-Tag',
+            value: 'noindex',
+          },
+        ],
+      },
+      {
         source: '/commande/reprise/:token*',
         headers: [
           {

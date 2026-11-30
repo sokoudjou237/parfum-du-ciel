@@ -32,3 +32,6 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-2-emails-transactionnels-clientes-infrastructure.md`
   summary: Balayage cron des emails : relancer les lignes `email_logs` `FAILED` (tentatives bornées) et reprendre les `PENDING` périmés (bail), puis purger `recipient_email` après une durée de conservation à définir (RGPD).
   evidence: `claim` ne reprend que `FAILED` sur nouveau déclenchement de l'événement ; un rejeu de webhook est un `DUPLICATE` et un crash laisse la ligne `PENDING` à jamais ; aucune purge n'existe.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-3-suivi-invite-anti-enumeration-et-recu.md`
+  summary: Story 3.3 — formulaire de renvoi du lien de suivi sur `/suivi/[token]` (numéro + email, réponse neutre, nouvel email `TRACKING_LINK_RESEND`, limite de débit), garde `order.anonymized_at IS NULL` avec la Story 3.4, et endpoint `GET /api/invoices/[orderNumber]` si la facture PDF maison est reprise.
+  evidence: AC d'origine de la 3.3 ; reportés pour tenir la spec et parce que la facture PDF est remplacée par le reçu Stripe.

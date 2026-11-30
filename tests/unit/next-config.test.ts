@@ -38,4 +38,16 @@ describe('next.config.ts security & R2 configuration', () => {
       value: 'no-referrer',
     });
   });
+
+  it('forces no-referrer and noindex on /suivi/:token* after the global rule', async () => {
+    const rules = await nextConfig.headers!();
+    const globalIdx = rules.findIndex((r) => r.source === '/(.*)');
+    const suivi = rules.findIndex((r) => r.source === '/suivi/:token*');
+    expect(suivi).toBeGreaterThan(globalIdx);
+    expect(rules[suivi]!.headers).toContainEqual({ key: 'Referrer-Policy', value: 'no-referrer' });
+    expect(rules[suivi]!.headers).toContainEqual({ key: 'X-Robots-Tag', value: 'noindex' });
+    const cache = rules.find((r) => r.source === '/suivi/:path*');
+    expect(rules.indexOf(cache!)).toBeGreaterThan(globalIdx);
+    expect(cache!.headers).toContainEqual({ key: 'Cache-Control', value: 'no-store' });
+  });
 });
