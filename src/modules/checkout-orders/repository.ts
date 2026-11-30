@@ -145,6 +145,7 @@ export interface CheckoutRepository {
   processPaymentWebhook?(
     input: ProcessPaymentWebhookInput,
   ): Promise<ProcessPaymentWebhookResult>;
+  resolvePaymentIncident?(input: ResolvePaymentIncidentInput): Promise<void>;
   findLatestCheckoutIntentBySession?(params: {
     sessionTokenHash: string;
     checkoutIntentId?: string | null;
@@ -170,6 +171,9 @@ export type PaymentWebhookOutcome =
   | 'DUPLICATE'
   | 'ORDER_CREATED'
   | 'RELEASED'
+  | 'RECOVERED'
+  | 'OVERSOLD_REFUNDED'
+  | 'EXPIRED_REFUNDED'
   | 'IGNORED_NO_INTENT'
   | 'IGNORED_INELIGIBLE'
   | 'IGNORED_INSUFFICIENT_STOCK'
@@ -179,4 +183,20 @@ export interface ProcessPaymentWebhookResult {
   outcome: PaymentWebhookOutcome;
   orderId?: string;
   orderNumber?: string;
+  refund?: PaymentWebhookRefund;
+}
+
+export interface PaymentWebhookRefund {
+  paymentIntentId: string;
+  amountCents: number;
+  idempotencyKey: string;
+  incidentId: string;
+}
+
+export interface ResolvePaymentIncidentInput {
+  incidentId: string;
+  status: 'OPEN' | 'RESOLVED';
+  kind?: string;
+  details?: Record<string, unknown>;
+  now: Date;
 }

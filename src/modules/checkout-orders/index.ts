@@ -49,9 +49,11 @@ import type {
   InsertStockReservationRecord,
   PaymentWebhookAction,
   PaymentWebhookOutcome,
+  PaymentWebhookRefund,
   ProcessPaymentWebhookInput,
   ProcessPaymentWebhookResult,
   PromotionUsageCounts,
+  ResolvePaymentIncidentInput,
 } from './repository';
 import {
   MAX_CHECKOUT_UNITS_PER_SESSION,
@@ -100,6 +102,8 @@ export type {
   PaymentWebhookOutcome,
   ProcessPaymentWebhookInput,
   ProcessPaymentWebhookResult,
+  PaymentWebhookRefund,
+  ResolvePaymentIncidentInput,
   CheckoutCustomerInput,
   CheckoutErrorDetails,
   CheckoutErrorReason,
@@ -853,6 +857,53 @@ export function createCheckoutOrdersModule(
     }
   }
 
+  // Post-commit refund: idempotent Stripe key, incident kept OPEN on failure (never throws).
+  async function runPostCommitRefund(
+    refund: NonNullable<ProcessPaymentWebhookResult['refund']>,
+    now: Date,
+  ): Promise<void> {
+    const provider = deps.paymentProvider;
+    const resolve = deps.repository.resolvePaymentIncident?.bind(deps.repository);
+    if (!provider || !resolve) {
+      console.error('[checkout-orders] refund wiring missing');
+      return;
+    }
+    let refundId: string;
+    try {
+      ({ refundId } = await provider.refundIntent({
+        paymentIntentId: refund.paymentIntentId,
+        amountCents: refund.amountCents,
+        idempotencyKey: refund.idempotencyKey,
+        reason: 'requested_by_customer',
+      }));
+    } catch {
+      console.error('[checkout-orders] automatic refund failed, incident left open');
+      try {
+        await resolve({
+          incidentId: refund.incidentId,
+          status: 'OPEN',
+          kind: 'REFUND_FAILED',
+          now,
+        });
+      } catch {
+        console.error('[checkout-orders] unable to flag refund incident');
+      }
+      return;
+    }
+    try {
+      await resolve({
+        incidentId: refund.incidentId,
+        status: 'RESOLVED',
+        details: { refundId },
+        now,
+      });
+    } catch {
+      console.error(
+        `[checkout-orders] refund issued but incident ${refund.incidentId} not resolved`,
+      );
+    }
+  }
+
   return {
     async reserveCheckoutIntent(
       rawInput: unknown,
@@ -1225,6 +1276,9 @@ export function createCheckoutOrdersModule(
         });
         if (result.outcome.startsWith('IGNORED_')) {
           console.error(`[checkout-orders] webhook ${event.type} not applied: ${result.outcome}`);
+        }
+        if (result.refund) {
+          await runPostCommitRefund(result.refund, now);
         }
         return {
           ok: true,

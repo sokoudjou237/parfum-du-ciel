@@ -32,6 +32,7 @@ import type {
   ProcessPaymentWebhookResult,
   PromotionUsageCounts,
   ReleaseCheckoutDraftResult,
+  ResolvePaymentIncidentInput,
 } from '@/modules/checkout-orders';
 import type {
   CartProductRecord,
@@ -233,8 +234,9 @@ async function processPaymentWebhookInTx(
     return { outcome: 'RELEASED' };
   }
 
-  // CONFIRM
-  if (intent.status !== 'PAYMENT_CREATED') {
+  // CONFIRM (on-time, or late 3DS2 / retry after failure)
+  const wasLate = intent.status === 'EXPIRED' || intent.status === 'RELEASED';
+  if (intent.status !== 'PAYMENT_CREATED' && !wasLate) {
     await journal('IGNORED_INELIGIBLE');
     return { outcome: 'IGNORED_INELIGIBLE' };
   }
@@ -243,10 +245,15 @@ async function processPaymentWebhookInTx(
     .select()
     .from(stockReservations)
     .where(
-      and(
-        eq(stockReservations.checkoutIntentId, intent.id),
-        eq(stockReservations.status, 'RESERVED'),
-      ),
+      wasLate
+        ? and(
+            eq(stockReservations.checkoutIntentId, intent.id),
+            inArray(stockReservations.status, ['RELEASED', 'EXPIRED']),
+          )
+        : and(
+            eq(stockReservations.checkoutIntentId, intent.id),
+            eq(stockReservations.status, 'RESERVED'),
+          ),
     );
 
   if (reservations.length === 0) {
@@ -254,28 +261,7 @@ async function processPaymentWebhookInTx(
     return { outcome: 'IGNORED_INELIGIBLE' };
   }
 
-  const productById = new Map(lockedProducts.map((p) => [p.id, p]));
-  const sufficient = reservations.every((r) => {
-    const product = productById.get(r.productId);
-    if (!product) {
-      return false;
-    }
-    return r.reservedPool === 'CLASSIC'
-      ? product.stockQuantity >= r.quantity
-      : product.preorderSoldCount + r.quantity <= product.preorderQuota;
-  });
-  if (!sufficient) {
-    await tx.insert(paymentIncidents).values({
-      kind: 'INSUFFICIENT_STOCK_AT_CONFIRM',
-      paymentIntentId: input.paymentIntentId,
-      checkoutIntentId: intent.id,
-      details: { eventId: input.eventId },
-      createdAt: now,
-    });
-    await journal('IGNORED_INSUFFICIENT_STOCK');
-    return { outcome: 'IGNORED_INSUFFICIENT_STOCK' };
-  }
-
+  // Amount / currency control has priority over any stock tie-breaker.
   if (
     input.amountReceived === null ||
     input.amountReceived !== intent.totalTtcCents ||
@@ -290,6 +276,103 @@ async function processPaymentWebhookInTx(
     });
     await journal('IGNORED_AMOUNT_MISMATCH');
     return { outcome: 'IGNORED_AMOUNT_MISMATCH' };
+  }
+
+  // Residual stock = pool capacity - active (non expired) reservations of OTHER intents.
+  const othersRows = await tx
+    .select({
+      productId: stockReservations.productId,
+      reservedPool: stockReservations.reservedPool,
+      total: sql<number>`COALESCE(SUM(${stockReservations.quantity}), 0)::int`,
+    })
+    .from(stockReservations)
+    .where(
+      and(
+        inArray(stockReservations.productId, productIds),
+        eq(stockReservations.status, 'RESERVED'),
+        gt(stockReservations.expiresAt, now),
+        sql`${stockReservations.checkoutIntentId} <> ${intent.id}`,
+      ),
+    )
+    .groupBy(stockReservations.productId, stockReservations.reservedPool);
+  const othersByKey = new Map(
+    othersRows.map((r) => [`${r.productId}:${r.reservedPool}`, Number(r.total)]),
+  );
+  const neededByKey = new Map<string, number>();
+  for (const r of reservations) {
+    const key = `${r.productId}:${r.reservedPool}`;
+    neededByKey.set(key, (neededByKey.get(key) ?? 0) + r.quantity);
+  }
+  const productById = new Map(lockedProducts.map((p) => [p.id, p]));
+  let sufficient = true;
+  for (const [key, needed] of neededByKey) {
+    const [productId, pool] = key.split(':') as [string, 'CLASSIC' | 'PREORDER'];
+    const product = productById.get(productId);
+    if (!product) {
+      sufficient = false;
+      break;
+    }
+    const capacity =
+      pool === 'CLASSIC'
+        ? product.stockQuantity
+        : Math.max(0, product.preorderQuota - product.preorderSoldCount);
+    if (capacity - (othersByKey.get(key) ?? 0) < needed) {
+      sufficient = false;
+      break;
+    }
+  }
+
+  if (!sufficient) {
+    // Never touch physical quantities; refund after commit (idempotent).
+    await tx
+      .update(stockReservations)
+      .set({ status: 'RELEASED', releasedAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(stockReservations.checkoutIntentId, intent.id),
+          eq(stockReservations.status, 'RESERVED'),
+        ),
+      );
+    await tx
+      .update(promotionRedemptions)
+      .set({ status: 'RELEASED', releasedAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(promotionRedemptions.checkoutIntentId, intent.id),
+          eq(promotionRedemptions.status, 'RESERVED'),
+        ),
+      );
+    const refundedStatus = wasLate ? 'EXPIRED_REFUNDED' : 'OVERSOLD_REFUNDED';
+    await tx
+      .update(checkoutIntents)
+      .set({ status: refundedStatus, updatedAt: now })
+      .where(eq(checkoutIntents.id, intent.id));
+    const idempotencyKey = `refund-${intent.id}`;
+    const [incident] = await tx
+      .insert(paymentIncidents)
+      .values({
+        kind: 'REFUND_PENDING',
+        paymentIntentId: input.paymentIntentId,
+        checkoutIntentId: intent.id,
+        status: 'OPEN',
+        details: {
+          eventId: input.eventId,
+          amountCents: input.amountReceived,
+          idempotencyKey,
+        },
+        createdAt: now,
+      })
+      .returning({ id: paymentIncidents.id });
+    await journal(refundedStatus);
+    return {
+      outcome: refundedStatus,
+      refund: {
+        paymentIntentId: input.paymentIntentId,
+        amountCents: input.amountReceived,
+        idempotencyKey,
+        incidentId: incident!.id,
+      },
+    };
   }
 
   for (const reservation of [...reservations].sort((a, b) =>
@@ -387,13 +470,16 @@ async function processPaymentWebhookInTx(
     );
   }
 
+  const reservationStatuses: Array<'RESERVED' | 'RELEASED' | 'EXPIRED'> = wasLate
+    ? ['RELEASED', 'EXPIRED']
+    : ['RESERVED'];
   await tx
     .update(stockReservations)
     .set({ status: 'CONFIRMED', updatedAt: now })
     .where(
       and(
         eq(stockReservations.checkoutIntentId, intent.id),
-        eq(stockReservations.status, 'RESERVED'),
+        inArray(stockReservations.status, reservationStatuses),
       ),
     );
   await tx
@@ -402,16 +488,21 @@ async function processPaymentWebhookInTx(
     .where(
       and(
         eq(promotionRedemptions.checkoutIntentId, intent.id),
-        eq(promotionRedemptions.status, 'RESERVED'),
+        inArray(promotionRedemptions.status, reservationStatuses),
       ),
     );
   await tx
     .update(checkoutIntents)
-    .set({ status: 'CONFIRMED', confirmedAt: now, updatedAt: now })
+    .set({
+      status: wasLate ? 'EXPIRED_RECOVERY_CONFIRMED' : 'CONFIRMED',
+      confirmedAt: now,
+      updatedAt: now,
+    })
     .where(eq(checkoutIntents.id, intent.id));
 
-  await journal('ORDER_CREATED');
-  return { outcome: 'ORDER_CREATED', orderId: order.id, orderNumber: order.orderNumber };
+  const outcome = wasLate ? 'RECOVERED' : 'ORDER_CREATED';
+  await journal(outcome);
+  return { outcome, orderId: order.id, orderNumber: order.orderNumber };
 }
 
 function createTxContext(tx: DrizzleTx): CheckoutReservationTransactionContext {
@@ -812,6 +903,33 @@ export function createPgCheckoutRepository(): CheckoutRepository {
         throw new Error('DATABASE_URL is not configured');
       }
       return db.transaction(async (tx) => processPaymentWebhookInTx(tx, input));
+    },
+
+    async resolvePaymentIncident(input: ResolvePaymentIncidentInput): Promise<void> {
+      const db = getDb();
+      if (!db) {
+        throw new Error('DATABASE_URL is not configured');
+      }
+      await db.transaction(async (tx) => {
+        const [row] = await tx
+          .select({ details: paymentIncidents.details })
+          .from(paymentIncidents)
+          .where(eq(paymentIncidents.id, input.incidentId))
+          .limit(1)
+          .for('update');
+        if (!row) {
+          return;
+        }
+        await tx
+          .update(paymentIncidents)
+          .set({
+            status: input.status,
+            ...(input.kind ? { kind: input.kind } : {}),
+            details: { ...(row.details ?? {}), ...(input.details ?? {}) },
+            resolvedAt: input.status === 'RESOLVED' ? input.now : null,
+          })
+          .where(eq(paymentIncidents.id, input.incidentId));
+      });
     },
 
     async attachPaymentIntent(params: {

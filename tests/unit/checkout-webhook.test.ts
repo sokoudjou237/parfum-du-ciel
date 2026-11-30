@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '@/db/schema';
 import {
   checkoutIntents,
@@ -40,7 +40,7 @@ function fakeProvider(events: Map<string, VerifiedWebhookEvent>): PaymentProvide
   return {
     createIntent: vi.fn(),
     cancelIntent: vi.fn(),
-    refundIntent: vi.fn(),
+    refundIntent: vi.fn(async () => ({ refundId: 're_test' })),
     async verifyWebhook(rawBody, signature) {
       const event = events.get(rawBody);
       if (!event || signature !== 'valid-sig') {
@@ -134,6 +134,52 @@ describe('handleStripeWebhook (module, mocked repository)', () => {
   });
 });
 
+describe('refund post-commit (mocked repository)', () => {
+  it('stays ok and never flags REFUND_FAILED when the RESOLVED update throws after a successful refund', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const events = new Map<string, VerifiedWebhookEvent>([
+      [
+        'ok',
+        {
+          eventId: 'evt_r',
+          type: 'payment_intent.succeeded',
+          paymentIntentId: 'pi_r',
+          payload: {},
+        },
+      ],
+    ]);
+    const resolvePaymentIncident = vi.fn(async () => {
+      throw new Error('db down');
+    });
+    const provider = fakeProvider(events);
+    const mod = createCheckoutOrdersModule({
+      repository: {
+        withTransaction: vi.fn(),
+        releaseDraftBySessionTokenHash: vi.fn(),
+        processPaymentWebhook: vi.fn(async () => ({
+          outcome: 'EXPIRED_REFUNDED' as const,
+          refund: {
+            paymentIntentId: 'pi_r',
+            amountCents: 100,
+            idempotencyKey: 'refund-x',
+            incidentId: 'inc_1',
+          },
+        })),
+        resolvePaymentIncident,
+      },
+      getStoreSettings: async () => DEFAULT_STORE_SETTINGS,
+      paymentProvider: provider,
+    });
+    const res = await mod.handleStripeWebhook('ok', 'valid-sig');
+    expect(res).toMatchObject({ ok: true, outcome: 'EXPIRED_REFUNDED' });
+    expect(provider.refundIntent).toHaveBeenCalledTimes(1);
+    expect(resolvePaymentIncident).toHaveBeenCalledTimes(1);
+    expect(resolvePaymentIncident).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'RESOLVED' }),
+    );
+  });
+});
+
 async function canConnectPg(): Promise<boolean> {
   const url = process.env.DATABASE_URL?.trim();
   if (!url) {
@@ -167,11 +213,13 @@ describe.skipIf(!pgReachable)('checkout webhook PostgreSQL integration', () => {
   const db = drizzle(pgClient, { schema });
   const events = new Map<string, VerifiedWebhookEvent>();
 
+  const provider = fakeProvider(events);
+  const refundSpy = provider.refundIntent as ReturnType<typeof vi.fn>;
   const mod = createCheckoutOrdersModule({
     repository: createPgCheckoutRepository(),
     getStoreSettings: async () => DEFAULT_STORE_SETTINGS,
     getHmacSecret: () => 'pg-test-hmac-secret',
-    paymentProvider: fakeProvider(events),
+    paymentProvider: provider,
   });
 
   afterAll(async () => {
@@ -286,6 +334,10 @@ describe.skipIf(!pgReachable)('checkout webhook PostgreSQL integration', () => {
     });
     return raw;
   }
+
+  beforeEach(() => {
+    refundSpy.mockClear();
+  });
 
   async function productRow(id: string) {
     const [row] = await db.select().from(products).where(eq(products.id, id));
@@ -480,6 +532,24 @@ describe.skipIf(!pgReachable)('checkout webhook PostgreSQL integration', () => {
     expect((await productRow(p.id)).stockQuantity).toBe(3);
   });
 
+  async function intentStatus(id: string) {
+    const [row] = await db.select().from(checkoutIntents).where(eq(checkoutIntents.id, id));
+    return row!.status;
+  }
+
+  /** Simulates the cron: intent + reservations EXPIRED (or RELEASED). */
+  async function expire(intentId: string, status: 'EXPIRED' | 'RELEASED' = 'EXPIRED') {
+    await db.update(checkoutIntents).set({ status }).where(eq(checkoutIntents.id, intentId));
+    await db
+      .update(stockReservations)
+      .set({ status: status === 'EXPIRED' ? 'EXPIRED' : 'RELEASED' })
+      .where(eq(stockReservations.checkoutIntentId, intentId));
+    await db
+      .update(promotionRedemptions)
+      .set({ status: status === 'EXPIRED' ? 'EXPIRED' : 'RELEASED' })
+      .where(eq(promotionRedemptions.checkoutIntentId, intentId));
+  }
+
   async function incidents(piId: string) {
     return db.select().from(paymentIncidents).where(eq(paymentIncidents.paymentIntentId, piId));
   }
@@ -493,12 +563,23 @@ describe.skipIf(!pgReachable)('checkout webhook PostgreSQL integration', () => {
       event('payment_intent.succeeded', piId, 5000),
       'valid-sig',
     );
-    expect(res).toMatchObject({ ok: true, outcome: 'IGNORED_INSUFFICIENT_STOCK' });
+    expect(res).toMatchObject({ ok: true, outcome: 'OVERSOLD_REFUNDED' });
     expect(await db.select().from(orders).where(eq(orders.checkoutIntentId, intentId))).toHaveLength(0);
     const inc = await incidents(piId);
     expect(inc).toHaveLength(1);
-    expect(inc[0]!.kind).toBe('INSUFFICIENT_STOCK_AT_CONFIRM');
+    expect(inc[0]!.kind).toBe('REFUND_PENDING');
+    expect(inc[0]!.status).toBe('RESOLVED');
     expect((await productRow(p.id)).stockQuantity).toBe(1);
+    expect(await intentStatus(intentId)).toBe('OVERSOLD_REFUNDED');
+    expect(refundSpy).toHaveBeenCalledTimes(1);
+    expect(refundSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paymentIntentId: piId,
+        amountCents: 5000,
+        idempotencyKey: `refund-${intentId}`,
+        reason: 'requested_by_customer',
+      }),
+    );
   });
 
   it('does not confirm when the preorder quota is exceeded at confirm time', async () => {
@@ -517,11 +598,11 @@ describe.skipIf(!pgReachable)('checkout webhook PostgreSQL integration', () => {
       event('payment_intent.succeeded', piId, 6000),
       'valid-sig',
     );
-    expect(res).toMatchObject({ ok: true, outcome: 'IGNORED_INSUFFICIENT_STOCK' });
+    expect(res).toMatchObject({ ok: true, outcome: 'OVERSOLD_REFUNDED' });
     expect(await db.select().from(orders).where(eq(orders.checkoutIntentId, intentId))).toHaveLength(0);
     const inc = await incidents(piId);
     expect(inc).toHaveLength(1);
-    expect(inc[0]!.kind).toBe('INSUFFICIENT_STOCK_AT_CONFIRM');
+    expect(inc[0]!.kind).toBe('REFUND_PENDING');
     expect((await productRow(p.id)).preorderSoldCount).toBe(2);
   });
 
@@ -606,5 +687,171 @@ describe.skipIf(!pgReachable)('checkout webhook PostgreSQL integration', () => {
       .where(eq(promotionRedemptions.checkoutIntentId, b.intentId));
     expect(redB.length).toBeGreaterThan(0);
     expect(redB.every((r) => r.status === 'RELEASED')).toBe(true);
+  });
+  it('recovers an EXPIRED intent when residual stock suffices (parallel + replay safe)', async () => {
+    const p = await product({ stockQuantity: 5 });
+    const { intentId, piId } = await prepare([{ productId: p.id, quantity: 2 }], 5000);
+    await expire(intentId, 'EXPIRED');
+    const raw = event('payment_intent.succeeded', piId, 5000);
+    const other = event('payment_intent.succeeded', piId, 5000);
+    const results = await Promise.all([
+      mod.handleStripeWebhook(raw, 'valid-sig'),
+      mod.handleStripeWebhook(raw, 'valid-sig'),
+      mod.handleStripeWebhook(other, 'valid-sig'),
+    ]);
+    expect(results.every((r) => r.ok)).toBe(true);
+    expect(results.filter((r) => r.ok && r.outcome === 'RECOVERED')).toHaveLength(1);
+    const orderRows = await db.select().from(orders).where(eq(orders.checkoutIntentId, intentId));
+    expect(orderRows).toHaveLength(1);
+    expect(orderRows[0]!.status).toBe('PAID');
+    expect((await productRow(p.id)).stockQuantity).toBe(3);
+    expect(await intentStatus(intentId)).toBe('EXPIRED_RECOVERY_CONFIRMED');
+    const reservations = await db
+      .select()
+      .from(stockReservations)
+      .where(eq(stockReservations.checkoutIntentId, intentId));
+    expect(reservations.every((r) => r.status === 'CONFIRMED')).toBe(true);
+    const [journal] = await db
+      .select()
+      .from(webhookEvents)
+      .where(eq(webhookEvents.eventId, events.get(raw)!.eventId));
+    expect(journal!.outcome).toBe('RECOVERED');
+    expect(refundSpy).not.toHaveBeenCalled();
+  });
+
+  it('recovers after payment_failed (RELEASED) then succeeded, honoring the promotion', async () => {
+    const promoId = randomUUID();
+    const code = `R_${runTag}_${promoId.slice(0, 6)}`.toUpperCase();
+    await db.insert(promotions).values({
+      id: promoId,
+      name: `Promo ${runTag}`,
+      code,
+      scope: 'CART',
+      discountType: 'FIXED_CENTS',
+      discountValue: 500,
+      minSubtotalCents: 0,
+      isStackable: false,
+      isActive: true,
+    });
+    promotionIds.push(promoId);
+    const p = await product({ stockQuantity: 5, priceCents: 2500 });
+    const token = `${runTag}-${randomUUID()}-session`;
+    sessionHashes.push(sha256Hex(token));
+    const reserved = await mod.reserveCheckoutIntent({
+      checkoutSessionToken: token,
+      items: [{ productId: p.id, quantity: 1 }],
+      promoCode: code,
+      expectedTotalTtcCents: 2000,
+      cgvAccepted: true,
+      customer: CUSTOMER,
+      shipping: { selectedZoneCode: 'LOCAL_TOULOUSE', selectedRateId: await rateId() },
+    });
+    if (!reserved.ok) {
+      throw new Error('reserve failed');
+    }
+    const intentId = reserved.data.checkoutIntentId;
+    const piId = `pi_${randomUUID()}`;
+    await createPgCheckoutRepository().attachPaymentIntent!({
+      checkoutIntentId: intentId,
+      paymentIntentId: piId,
+      now: new Date(),
+    });
+    await mod.handleStripeWebhook(event('payment_intent.payment_failed', piId), 'valid-sig');
+    expect(await intentStatus(intentId)).toBe('RELEASED');
+    const res = await mod.handleStripeWebhook(
+      event('payment_intent.succeeded', piId, 2000),
+      'valid-sig',
+    );
+    expect(res).toMatchObject({ ok: true, outcome: 'RECOVERED' });
+    const [order] = await db.select().from(orders).where(eq(orders.checkoutIntentId, intentId));
+    expect(order).toBeDefined();
+    expect((await productRow(p.id)).stockQuantity).toBe(4);
+    const reds = await db
+      .select()
+      .from(promotionRedemptions)
+      .where(eq(promotionRedemptions.checkoutIntentId, intentId));
+    expect(reds.length).toBeGreaterThan(0);
+    expect(reds.every((r) => r.status === 'CONFIRMED' && r.orderId === order!.id)).toBe(true);
+  });
+
+  it('refunds once (EXPIRED_REFUNDED) when another active reservation took the stock', async () => {
+    const p = await product({ stockQuantity: 2 });
+    const a = await prepare([{ productId: p.id, quantity: 2 }], 5000);
+    await expire(a.intentId, 'EXPIRED');
+    // another customer reserves the whole stock while A is expired
+    await prepare([{ productId: p.id, quantity: 2 }], 5000);
+    const raw = event('payment_intent.succeeded', a.piId, 5000);
+    const results = await Promise.all([
+      mod.handleStripeWebhook(raw, 'valid-sig'),
+      mod.handleStripeWebhook(raw, 'valid-sig'),
+    ]);
+    expect(results.filter((r) => r.ok && r.outcome === 'EXPIRED_REFUNDED')).toHaveLength(1);
+    expect(await db.select().from(orders).where(eq(orders.checkoutIntentId, a.intentId))).toHaveLength(0);
+    expect((await productRow(p.id)).stockQuantity).toBe(2);
+    expect(await intentStatus(a.intentId)).toBe('EXPIRED_REFUNDED');
+    expect(refundSpy).toHaveBeenCalledTimes(1);
+    expect(refundSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ idempotencyKey: `refund-${a.intentId}`, amountCents: 5000 }),
+    );
+    const inc = await incidents(a.piId);
+    expect(inc).toHaveLength(1);
+    expect(inc[0]).toMatchObject({ kind: 'REFUND_PENDING', status: 'RESOLVED' });
+    expect((inc[0]!.details as Record<string, unknown>).refundId).toBe('re_test');
+  });
+
+  it('keeps the incident OPEN as REFUND_FAILED and still answers 200 when Stripe refund fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const p = await product({ stockQuantity: 1 });
+    const a = await prepare([{ productId: p.id, quantity: 1 }], 2500);
+    await expire(a.intentId, 'RELEASED');
+    await db.update(products).set({ stockQuantity: 0 }).where(eq(products.id, p.id));
+    refundSpy.mockRejectedValueOnce(new Error('stripe down'));
+    const res = await mod.handleStripeWebhook(
+      event('payment_intent.succeeded', a.piId, 2500),
+      'valid-sig',
+    );
+    expect(res).toMatchObject({ ok: true, outcome: 'EXPIRED_REFUNDED' });
+    const inc = await incidents(a.piId);
+    expect(inc).toHaveLength(1);
+    expect(inc[0]).toMatchObject({ kind: 'REFUND_FAILED', status: 'OPEN' });
+    expect((await productRow(p.id)).stockQuantity).toBe(0);
+  });
+
+  it('never exceeds the preorder quota on a late succeeded', async () => {
+    const p = await product({
+      saleMode: 'PREORDER',
+      stockQuantity: 0,
+      preorderQuota: 3,
+      preorderSoldCount: 0,
+      preorderShipWindow: 'Mi-décembre 2026',
+      priceCents: 3000,
+    });
+    const a = await prepare([{ productId: p.id, quantity: 2 }], 6000);
+    await expire(a.intentId, 'EXPIRED');
+    await db.update(products).set({ preorderSoldCount: 2 }).where(eq(products.id, p.id));
+    const res = await mod.handleStripeWebhook(
+      event('payment_intent.succeeded', a.piId, 6000),
+      'valid-sig',
+    );
+    expect(res).toMatchObject({ ok: true, outcome: 'EXPIRED_REFUNDED' });
+    expect((await productRow(p.id)).preorderSoldCount).toBe(2);
+    expect(await db.select().from(orders).where(eq(orders.checkoutIntentId, a.intentId))).toHaveLength(0);
+  });
+
+  it('flags a late succeeded with amount mismatch without order nor refund', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const p = await product({ stockQuantity: 5 });
+    const a = await prepare([{ productId: p.id, quantity: 1 }], 2500);
+    await expire(a.intentId, 'EXPIRED');
+    const res = await mod.handleStripeWebhook(
+      event('payment_intent.succeeded', a.piId, 1),
+      'valid-sig',
+    );
+    expect(res).toMatchObject({ ok: true, outcome: 'IGNORED_AMOUNT_MISMATCH' });
+    expect(refundSpy).not.toHaveBeenCalled();
+    const inc = await incidents(a.piId);
+    expect(inc.map((i) => i.kind)).toEqual(['AMOUNT_MISMATCH']);
+    expect(await db.select().from(orders).where(eq(orders.checkoutIntentId, a.intentId))).toHaveLength(0);
+    expect((await productRow(p.id)).stockQuantity).toBe(5);
   });
 });
