@@ -20,12 +20,18 @@ export function generateCheckoutSessionToken(): string {
   return randomBytes(32).toString('hex');
 }
 
-export function generateRecoveryToken(): { rawToken: string; tokenHash: string } {
-  const rawToken = randomBytes(32).toString('hex');
-  return {
-    rawToken,
-    tokenHash: sha256Hex(rawToken),
-  };
+/**
+ * Recovery token: `HMAC-SHA256(secret, 'recovery:' + checkoutIntentId)` (256-bit hex).
+ * Derivable so late emails can rebuild the link; only its SHA-256 hash is persisted.
+ */
+export function deriveRecoveryToken(
+  hmacSecret: string,
+  checkoutIntentId: string,
+): { rawToken: string; tokenHash: string } {
+  const rawToken = createHmac('sha256', hmacSecret)
+    .update(`recovery:${checkoutIntentId}`, 'utf8')
+    .digest('hex');
+  return { rawToken, tokenHash: sha256Hex(rawToken) };
 }
 
 export function isProductionRuntime(
@@ -187,9 +193,17 @@ export function generateOrderNumber(now: Date = new Date()): string {
   return `CMD-${now.getUTCFullYear()}-${suffix}`;
 }
 
-/** 256-bit order tracking token; only the SHA-256 hash is persisted. */
-export function generateTrackingToken(): { rawToken: string; tokenHash: string } {
-  const rawToken = randomBytes(32).toString('hex');
+/**
+ * Order tracking token: `HMAC-SHA256(secret, 'tracking:' + orderNumber)` (256-bit hex);
+ * only the SHA-256 hash is persisted in `orders.tracking_token_hash`.
+ */
+export function deriveTrackingToken(
+  hmacSecret: string,
+  orderNumber: string,
+): { rawToken: string; tokenHash: string } {
+  const rawToken = createHmac('sha256', hmacSecret)
+    .update(`tracking:${orderNumber}`, 'utf8')
+    .digest('hex');
   return { rawToken, tokenHash: sha256Hex(rawToken) };
 }
 

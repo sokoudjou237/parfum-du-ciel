@@ -31,6 +31,8 @@ import type {
   InsertCheckoutIntentRecord,
   InsertPromotionRedemptionRecord,
   InsertStockReservationRecord,
+  IntentEmailRecord,
+  OrderEmailRecord,
   ProcessPaymentWebhookInput,
   ProcessPaymentWebhookResult,
   PromotionUsageCounts,
@@ -235,7 +237,7 @@ async function processPaymentWebhookInTx(
       .set({ status: 'RELEASED', releasedAt: now, updatedAt: now })
       .where(eq(checkoutIntents.id, intent.id));
     await journal('RELEASED');
-    return { outcome: 'RELEASED' };
+    return { outcome: 'RELEASED', checkoutIntentId: intent.id };
   }
 
   // CONFIRM (on-time, or late 3DS2 / retry after failure)
@@ -375,7 +377,9 @@ async function processPaymentWebhookInTx(
         amountCents: input.amountReceived,
         idempotencyKey,
         incidentId: incident!.id,
+        checkoutIntentId: intent.id,
       },
+      checkoutIntentId: intent.id,
     };
   }
 
@@ -402,14 +406,13 @@ async function processPaymentWebhookInTx(
   }
 
   const hasPreorder = reservations.some((r) => r.reservedPool === 'PREORDER');
-  const trackingTokenHash = input.generateTrackingTokenHash();
-
   let order: { id: string; orderNumber: string } | undefined;
   for (let attempt = 0; attempt < 5 && !order; attempt += 1) {
+    const candidateOrderNumber = input.generateOrderNumber(now);
     const [created] = await tx
       .insert(orders)
       .values({
-        orderNumber: input.generateOrderNumber(now),
+        orderNumber: candidateOrderNumber,
         checkoutIntentId: intent.id,
         userId: intent.userId,
         guestEmail: intent.guestEmail,
@@ -417,7 +420,7 @@ async function processPaymentWebhookInTx(
         orderType: intent.orderType,
         consolidatedShipWindow: intent.consolidatedShipWindow,
         paymentIntentId: input.paymentIntentId,
-        trackingTokenHash,
+        trackingTokenHash: input.computeTrackingTokenHash(candidateOrderNumber),
         shippingZoneCode: intent.shippingZoneCode,
         shippingCarrierMethod: intent.shippingCarrierMethod,
         promoCode: intent.promoCode,
@@ -506,7 +509,12 @@ async function processPaymentWebhookInTx(
 
   const outcome = wasLate ? 'RECOVERED' : 'ORDER_CREATED';
   await journal(outcome);
-  return { outcome, orderId: order.id, orderNumber: order.orderNumber };
+  return {
+    outcome,
+    orderId: order.id,
+    orderNumber: order.orderNumber,
+    checkoutIntentId: intent.id,
+  };
 }
 
 function createTxContext(tx: DrizzleTx): CheckoutReservationTransactionContext {
@@ -783,6 +791,7 @@ function createTxContext(tx: DrizzleTx): CheckoutReservationTransactionContext {
       const [inserted] = await tx
         .insert(checkoutIntents)
         .values({
+          id: input.id,
           checkoutSessionTokenHash: input.checkoutSessionTokenHash,
           recoveryTokenHash: input.recoveryTokenHash,
           userId: input.userId,
@@ -1065,6 +1074,7 @@ export function createPgCheckoutRepository(): CheckoutRepository {
           id: paymentIncidents.id,
           paymentIntentId: paymentIncidents.paymentIntentId,
           details: paymentIncidents.details,
+          checkoutIntentId: paymentIncidents.checkoutIntentId,
         })
         .from(paymentIncidents)
         .where(
@@ -1092,6 +1102,7 @@ export function createPgCheckoutRepository(): CheckoutRepository {
           paymentIntentId: row.paymentIntentId,
           amountCents,
           idempotencyKey,
+          checkoutIntentId: row.checkoutIntentId ?? null,
         });
       }
       return result;
@@ -1225,6 +1236,80 @@ export function createPgCheckoutRepository(): CheckoutRepository {
 
         return true;
       });
+    },
+
+    async findOrderEmailData(orderId: string): Promise<OrderEmailRecord | null> {
+      const db = getDb();
+      if (!db) {
+        throw new Error('DATABASE_URL is not configured');
+      }
+      if (!UUID_REGEX.test(orderId)) {
+        return null;
+      }
+      const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+      if (!order) {
+        return null;
+      }
+      const lines = await db
+        .select()
+        .from(orderItems)
+        .where(eq(orderItems.orderId, orderId))
+        .orderBy(asc(orderItems.createdAt), asc(orderItems.title));
+      return {
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        guestEmail: order.guestEmail,
+        firstName: order.customerSnapshotJson.firstName,
+        orderType: order.orderType,
+        consolidatedShipWindow: order.consolidatedShipWindow,
+        shippingZoneCode: order.shippingZoneCode,
+        shippingLabel: order.shippingSnapshotJson.label,
+        totalDiscountCents: order.totalDiscountCents,
+        shippingTotalCents: order.shippingTotalCents,
+        totalTtcCents: order.totalTtcCents,
+        vatEnabled: order.vatEnabled,
+        vatCents: order.vatCents,
+        vatMention: order.vatMention,
+        receiptUrl: order.receiptUrl,
+        lines: lines.map((line) => ({
+          title: line.title,
+          quantity: line.quantity,
+          lineTotalCents: line.lineTotalCents,
+          reservedPool: line.reservedPool,
+          shipWindow: line.shipWindow,
+        })),
+      };
+    },
+
+    async findIntentEmailData(checkoutIntentId: string): Promise<IntentEmailRecord | null> {
+      const db = getDb();
+      if (!db) {
+        throw new Error('DATABASE_URL is not configured');
+      }
+      if (!UUID_REGEX.test(checkoutIntentId)) {
+        return null;
+      }
+      const [row] = await db
+        .select({
+          id: checkoutIntents.id,
+          guestEmail: checkoutIntents.guestEmail,
+          customer: checkoutIntents.customerSnapshotJson,
+          totalTtcCents: checkoutIntents.totalTtcCents,
+          paymentIntentId: checkoutIntents.paymentIntentId,
+        })
+        .from(checkoutIntents)
+        .where(eq(checkoutIntents.id, checkoutIntentId))
+        .limit(1);
+      if (!row) {
+        return null;
+      }
+      return {
+        checkoutIntentId: row.id,
+        guestEmail: row.guestEmail,
+        firstName: row.customer.firstName,
+        totalTtcCents: row.totalTtcCents,
+        paymentIntentId: row.paymentIntentId,
+      };
     },
 
     async findLatestCheckoutIntentBySession(params: {

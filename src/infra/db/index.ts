@@ -113,6 +113,7 @@ export function createPgSettingsRepository(): SettingsRepository {
 
 export { createPgCatalogRepository } from './catalog-repository';
 export { createPgCheckoutRepository } from './checkout-repository';
+export { createPgEmailLogRepository } from './email-log-repository';
 export { createPgEditorialRepository } from './editorial-repository';
 export { createPgInventoryRepository } from './inventory-repository';
 export { createPgPricingRepository } from './pricing-repository';

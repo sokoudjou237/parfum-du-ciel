@@ -3,6 +3,7 @@ import {
   createPgCatalogRepository,
   createPgCheckoutRepository,
   createPgEditorialRepository,
+  createPgEmailLogRepository,
   createPgInventoryRepository,
   createPgPricingRepository,
   createPgRateLimitStore,
@@ -24,6 +25,10 @@ import {
   type HomeShowcaseData,
   type StorefrontBanner,
 } from '@/modules/editorial';
+import {
+  createNotificationsModule,
+  type NotificationsModule,
+} from '@/modules/notifications';
 import { createInventoryModule, type InventoryModule } from '@/modules/inventory';
 import {
   createPricingShippingModule,
@@ -45,6 +50,7 @@ export interface AppContainer {
   checkoutOrders: CheckoutOrdersModule;
   paymentProvider: PaymentProvider;
   emailSender: EmailSender;
+  notifications: NotificationsModule;
   pdfRenderer: PdfRenderer;
 }
 
@@ -138,11 +144,16 @@ export function getContainer(): AppContainer {
   });
 
   const paymentProvider = createStripePaymentProvider();
+  const notifications = createNotificationsModule({
+    repository: createPgEmailLogRepository(),
+    emailSender,
+  });
   const checkoutOrders = createCheckoutOrdersModule({
     repository: createPgCheckoutRepository(),
     getStoreSettings: () => settings.getStoreSettings(),
     rateLimitStore,
     paymentProvider,
+    notifications,
   });
 
   const pdfRenderer = createReactPdfRenderer();
@@ -156,6 +167,7 @@ export function getContainer(): AppContainer {
     checkoutOrders,
     paymentProvider,
     emailSender,
+    notifications,
     pdfRenderer,
   };
 

@@ -8,6 +8,9 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/unit/**/*.test.{ts,tsx}'],
     clearMocks: true,
+    // Les suites PostgreSQL ouvrent jusqu'à 18 connexions chacune (pool applicatif + pool de test) :
+    // limiter les workers évite de saturer max_connections (100) et des échecs de connexion aléatoires.
+    maxWorkers: 4,
   },
   resolve: {
     alias: {

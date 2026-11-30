@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type {
   CheckoutCustomerSnapshot,
   CheckoutIntentItemSnapshot,
@@ -25,14 +26,15 @@ import {
   type ShippingZoneWithRatesRecord,
 } from '@/modules/pricing-shipping';
 import type { StoreSettings } from '@/modules/settings';
+import type { NotificationsModule } from '@/modules/notifications';
 import type { PaymentProvider, RateLimitStore } from '@/ports';
 import {
   CHECKOUT_SESSION_COOKIE_NAME,
   computeCustomerKeyHash,
   generateCheckoutSessionToken,
   generateOrderNumber,
-  generateRecoveryToken,
-  generateTrackingToken,
+  deriveRecoveryToken,
+  deriveTrackingToken,
   isProductionRuntime,
   resolveCheckoutHmacSecret,
   sha256Hex,
@@ -52,7 +54,9 @@ import type {
   PaymentWebhookOutcome,
   PaymentWebhookRefund,
   ExpiredCheckoutIntentRecord,
+  IntentEmailRecord,
   OpenRefundIncidentRecord,
+  OrderEmailRecord,
   ProcessPaymentWebhookInput,
   ProcessPaymentWebhookResult,
   PromotionUsageCounts,
@@ -84,7 +88,8 @@ import {
 export {
   CHECKOUT_SESSION_COOKIE_NAME,
   generateOrderNumber,
-  generateTrackingToken,
+  deriveRecoveryToken,
+  deriveTrackingToken,
   MAX_CHECKOUT_UNITS_PER_SESSION,
   checkoutCustomerInputSchema,
   checkoutShippingSelectionInputSchema,
@@ -109,7 +114,9 @@ export type {
   ProcessPaymentWebhookResult,
   PaymentWebhookRefund,
   ExpiredCheckoutIntentRecord,
+  IntentEmailRecord,
   OpenRefundIncidentRecord,
+  OrderEmailRecord,
   ResolvePaymentIncidentInput,
   CheckoutCustomerInput,
   CheckoutErrorDetails,
@@ -235,6 +242,10 @@ export interface CheckoutOrdersModuleDeps {
   getHmacSecret?: () => string;
   rateLimitStore?: RateLimitStore;
   paymentProvider?: PaymentProvider;
+  /** Post-commit transactional emails (best effort, optional). */
+  notifications?: NotificationsModule;
+  /** Public site origin used in email links; defaults to `NEXT_PUBLIC_SITE_URL`. */
+  getSiteUrl?: () => string;
 }
 
 class CheckoutRollbackError extends Error {
@@ -706,8 +717,9 @@ export function createCheckoutOrdersModule(
           // 10. Persist `checkout_intents`, `stock_reservations`, and `promotion_redemptions`
           const ttlMinutes = Math.max(1, storeSettings.reservationTtlMinutes || 10);
           const expiresAt = new Date(now.getTime() + ttlMinutes * 60_000);
+          const checkoutIntentId = randomUUID();
           const { rawToken: recoveryToken, tokenHash: recoveryTokenHash } =
-            generateRecoveryToken();
+            deriveRecoveryToken(hmacSecret, checkoutIntentId);
 
           const itemsSnapshotJson: CheckoutIntentItemSnapshot[] = cart.items.map(
             (line) => ({
@@ -815,6 +827,7 @@ export function createCheckoutOrdersModule(
 
           const orderType: OrderType = cart.orderType;
           const insertedIntent = await tx.insertCheckoutIntent({
+            id: checkoutIntentId,
             checkoutSessionTokenHash: sessionTokenHash,
             recoveryTokenHash,
             userId: input.userId ?? null,
@@ -935,6 +948,139 @@ export function createCheckoutOrdersModule(
     }
   }
 
+  // ---- Post-commit transactional emails (best effort, never throw, no PII in logs) ----
+
+  /** Returns null in production when the public site URL is not configured (no localhost links). */
+  function resolveSiteUrl(): string | null {
+    const raw = (
+      (deps.getSiteUrl ? deps.getSiteUrl() : process.env.NEXT_PUBLIC_SITE_URL) ?? ''
+    ).trim();
+    if (!raw) {
+      return isProductionRuntime() ? null : 'http://localhost:3000';
+    }
+    return raw.replace(/\/+$/, '');
+  }
+
+  function resolveSecret(): string {
+    return deps.getHmacSecret ? deps.getHmacSecret() : resolveCheckoutHmacSecret();
+  }
+
+  async function notifyOrderConfirmation(orderId: string, now: Date): Promise<void> {
+    try {
+      if (!deps.notifications || !deps.repository.findOrderEmailData) {
+        return;
+      }
+      const order = await deps.repository.findOrderEmailData(orderId);
+      if (!order) {
+        return;
+      }
+      const siteUrl = resolveSiteUrl();
+      if (!siteUrl) {
+        console.error(
+          `[checkout-orders] ORDER_CONFIRMATION email skipped: NEXT_PUBLIC_SITE_URL missing (${orderId})`,
+        );
+        return;
+      }
+      const { rawToken } = deriveTrackingToken(resolveSecret(), order.orderNumber);
+      await deps.notifications.sendOrderConfirmation(
+        {
+          orderId: order.orderId,
+          orderNumber: order.orderNumber,
+          to: order.guestEmail,
+          firstName: order.firstName,
+          lines: order.lines.map((line) => ({
+            title: line.title,
+            quantity: line.quantity,
+            lineTotalCents: line.lineTotalCents,
+            isPreorder: line.reservedPool === 'PREORDER',
+            shipWindow: line.shipWindow,
+          })),
+          discountCents: order.totalDiscountCents,
+          shippingLabel: order.shippingLabel,
+          shippingTotalCents: order.shippingTotalCents,
+          totalTtcCents: order.totalTtcCents,
+          vatEnabled: order.vatEnabled,
+          vatCents: order.vatCents,
+          vatMention: order.vatMention,
+          isPreorder: order.orderType === 'PREORDER',
+          hasPreorderLines: order.lines.some((line) => line.reservedPool === 'PREORDER'),
+          consolidatedShipWindow: order.consolidatedShipWindow,
+          isLocalPickup: order.shippingZoneCode === 'LOCAL_TOULOUSE',
+          trackingUrl: `${siteUrl}/suivi/${rawToken}`,
+          receiptUrl: order.receiptUrl,
+        },
+        now,
+      );
+    } catch {
+      console.error(`[checkout-orders] order confirmation email failed (${orderId})`);
+    }
+  }
+
+  async function notifyPaymentFailed(
+    checkoutIntentId: string,
+    reason: 'FAILED' | 'EXPIRED',
+    now: Date,
+  ): Promise<void> {
+    try {
+      if (!deps.notifications || !deps.repository.findIntentEmailData) {
+        return;
+      }
+      const intent = await deps.repository.findIntentEmailData(checkoutIntentId);
+      // A click on "Payer" creates the PaymentIntent: no PI means an abandoned cart.
+      if (!intent || !intent.paymentIntentId) {
+        return;
+      }
+      const siteUrl = resolveSiteUrl();
+      if (!siteUrl) {
+        console.error(
+          `[checkout-orders] PAYMENT_FAILED_OR_EXPIRED email skipped: NEXT_PUBLIC_SITE_URL missing (${checkoutIntentId})`,
+        );
+        return;
+      }
+      const { rawToken } = deriveRecoveryToken(resolveSecret(), intent.checkoutIntentId);
+      await deps.notifications.sendPaymentFailedOrExpired(
+        {
+          checkoutIntentId: intent.checkoutIntentId,
+          to: intent.guestEmail,
+          firstName: intent.firstName,
+          totalTtcCents: intent.totalTtcCents,
+          resumeUrl: `${siteUrl}/commande/reprise/${rawToken}`,
+          reason,
+        },
+        now,
+      );
+    } catch {
+      console.error(`[checkout-orders] payment failed email failed (${checkoutIntentId})`);
+    }
+  }
+
+  async function notifyAutoRefund(
+    checkoutIntentId: string,
+    refundedCents: number,
+    now: Date,
+  ): Promise<void> {
+    try {
+      if (!deps.notifications || !deps.repository.findIntentEmailData) {
+        return;
+      }
+      const intent = await deps.repository.findIntentEmailData(checkoutIntentId);
+      if (!intent) {
+        return;
+      }
+      await deps.notifications.sendAutoRefund(
+        {
+          checkoutIntentId: intent.checkoutIntentId,
+          to: intent.guestEmail,
+          firstName: intent.firstName,
+          refundedCents,
+        },
+        now,
+      );
+    } catch {
+      console.error(`[checkout-orders] auto refund email failed (${checkoutIntentId})`);
+    }
+  }
+
   // Post-commit refund: idempotent Stripe key, incident kept OPEN on failure (never throws).
   async function runPostCommitRefund(
     refund: NonNullable<ProcessPaymentWebhookResult['refund']>,
@@ -979,6 +1125,9 @@ export function createCheckoutOrdersModule(
       console.error(
         `[checkout-orders] refund issued but incident ${refund.incidentId} not resolved`,
       );
+    }
+    if (refund.checkoutIntentId) {
+      await notifyAutoRefund(refund.checkoutIntentId, refund.amountCents, now);
     }
   }
 
@@ -1397,6 +1546,7 @@ export function createCheckoutOrdersModule(
                 counters.cancelFailures += 1;
                 console.error('[checkout-orders] cron: payment intent cancel failed');
               }
+              await notifyPaymentFailed(intent.id, 'EXPIRED', now);
             }
             if (expired.length < CRON_EXPIRATION_BATCH_SIZE) {
               break;
@@ -1422,6 +1572,7 @@ export function createCheckoutOrdersModule(
                 amountCents: incident.amountCents,
                 idempotencyKey: incident.idempotencyKey,
                 incidentId: incident.incidentId,
+                checkoutIntentId: incident.checkoutIntentId ?? null,
               },
               now,
             );
@@ -1484,7 +1635,8 @@ export function createCheckoutOrdersModule(
               : null,
           now,
           generateOrderNumber,
-          generateTrackingTokenHash: () => generateTrackingToken().tokenHash,
+          computeTrackingTokenHash: (orderNumber: string) =>
+            deriveTrackingToken(resolveSecret(), orderNumber).tokenHash,
         });
         if (result.outcome.startsWith('IGNORED_')) {
           console.error(`[checkout-orders] webhook ${event.type} not applied: ${result.outcome}`);
@@ -1497,6 +1649,10 @@ export function createCheckoutOrdersModule(
           result.orderId
         ) {
           await recordStripeReceipt(result.orderId, event.paymentIntentId);
+          await notifyOrderConfirmation(result.orderId, now);
+        }
+        if (result.outcome === 'RELEASED' && result.checkoutIntentId) {
+          await notifyPaymentFailed(result.checkoutIntentId, 'FAILED', now);
         }
         return {
           ok: true,

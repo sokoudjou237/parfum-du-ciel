@@ -23,3 +23,12 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-1-recu-stripe-automatique-et-lien-de-recu-sur-la-commande.md`
   summary: Obtenir le lien de reçu à la demande (appeler `paymentProvider.getReceiptUrl` quand `orders.receipt_url` est nul) lors de l'envoi de l'email de confirmation (3.2) et de l'affichage dans `/suivi` (3.3) ; prévoir que le lien Stripe expire après 30 jours.
   evidence: `recordStripeReceipt` est best-effort, sans reprise ; un rejeu du webhook est un `DUPLICATE`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-2-emails-transactionnels-clientes-infrastructure.md`
+  summary: Story 3.2 (lot 2) — alertes admin par email vers `store_settings.admin_alert_email` : nouvelle commande (webhook `ORDER_CREATED`/`RECOVERED`) et franchissement descendant exact du seuil de stock/quota bas (`previousAvailable > low_stock_threshold && nextAvailable <= low_stock_threshold` sur le pool actif, à calculer dans la transaction de confirmation).
+  evidence: scindé des emails clientes : lot indépendant réutilisant l'infrastructure `email_logs`/gabarits du lot 1.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-2-emails-transactionnels-clientes-infrastructure.md`
+  summary: Story 3.2 (lot 3) — emails `SHIPPED`/`READY_FOR_PICKUP` et annulation/remboursement administratrice (déclencheurs = Épic 4 `/admin/commandes`), puis création de compte/mot de passe oublié (déclencheur = Better Auth, Story 3.4).
+  evidence: aucun déclencheur métier n'existe encore ; les gabarits et le service d'envoi du lot 1 sont réutilisables.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-2-emails-transactionnels-clientes-infrastructure.md`
+  summary: Balayage cron des emails : relancer les lignes `email_logs` `FAILED` (tentatives bornées) et reprendre les `PENDING` périmés (bail), puis purger `recipient_email` après une durée de conservation à définir (RGPD).
+  evidence: `claim` ne reprend que `FAILED` sur nouveau déclenchement de l'événement ; un rejeu de webhook est un `DUPLICATE` et un crash laisse la ligne `PENDING` à jamais ; aucune purge n'existe.

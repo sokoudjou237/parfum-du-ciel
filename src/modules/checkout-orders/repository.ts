@@ -24,6 +24,8 @@ export interface PromotionUsageCounts {
 }
 
 export interface InsertCheckoutIntentRecord {
+  /** Application-generated id so the recovery token can be derived before insertion. */
+  id: string;
   checkoutSessionTokenHash: string;
   recoveryTokenHash: string;
   userId: string | null;
@@ -132,6 +134,39 @@ export interface RecoveryIntentRecord {
   promoCode: string | null;
 }
 
+export interface OrderEmailRecord {
+  orderId: string;
+  orderNumber: string;
+  guestEmail: string;
+  firstName: string;
+  orderType: OrderType;
+  consolidatedShipWindow: string | null;
+  shippingZoneCode: ShippingZoneCode;
+  shippingLabel: string;
+  totalDiscountCents: number;
+  shippingTotalCents: number;
+  totalTtcCents: number;
+  vatEnabled: boolean;
+  vatCents: number;
+  vatMention: string;
+  receiptUrl: string | null;
+  lines: Array<{
+    title: string;
+    quantity: number;
+    lineTotalCents: number;
+    reservedPool: ProductSaleMode;
+    shipWindow: string | null;
+  }>;
+}
+
+export interface IntentEmailRecord {
+  checkoutIntentId: string;
+  guestEmail: string;
+  firstName: string;
+  totalTtcCents: number;
+  paymentIntentId: string | null;
+}
+
 export interface CheckoutRepository {
   withTransaction<T>(
     fn: (tx: CheckoutReservationTransactionContext) => Promise<T>,
@@ -167,6 +202,8 @@ export interface CheckoutRepository {
     createdBefore: Date;
     limit: number;
   }): Promise<OpenRefundIncidentRecord[]>;
+  findOrderEmailData?(orderId: string): Promise<OrderEmailRecord | null>;
+  findIntentEmailData?(checkoutIntentId: string): Promise<IntentEmailRecord | null>;
   findRecoveryIntentByTokenHash?(
     recoveryTokenHash: string,
   ): Promise<RecoveryIntentRecord | null>;
@@ -188,7 +225,8 @@ export interface ProcessPaymentWebhookInput {
   currency: string | null;
   now: Date;
   generateOrderNumber: (now: Date) => string;
-  generateTrackingTokenHash: () => string;
+  /** Derives the persisted tracking token hash from the generated order number. */
+  computeTrackingTokenHash: (orderNumber: string) => string;
 }
 
 export type PaymentWebhookOutcome =
@@ -205,6 +243,7 @@ export type PaymentWebhookOutcome =
 
 export interface ProcessPaymentWebhookResult {
   outcome: PaymentWebhookOutcome;
+  checkoutIntentId?: string;
   orderId?: string;
   orderNumber?: string;
   refund?: PaymentWebhookRefund;
@@ -215,6 +254,7 @@ export interface PaymentWebhookRefund {
   amountCents: number;
   idempotencyKey: string;
   incidentId: string;
+  checkoutIntentId?: string | null;
 }
 
 export interface ResolvePaymentIncidentInput {
@@ -235,4 +275,5 @@ export interface OpenRefundIncidentRecord {
   paymentIntentId: string;
   amountCents: number;
   idempotencyKey: string;
+  checkoutIntentId?: string | null;
 }

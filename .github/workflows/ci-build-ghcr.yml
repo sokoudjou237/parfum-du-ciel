@@ -65,7 +65,7 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/parfum_du_ciel
           CHECKOUT_HMAC_SECRET: ci-checkout-hmac-secret-test
-        run: pnpm vitest run tests/unit/checkout-orders.test.ts tests/unit/checkout-payment-api.test.ts tests/unit/inventory-module.test.ts tests/unit/shipping-module.test.ts
+        run: pnpm vitest run tests/unit/checkout-orders.test.ts tests/unit/checkout-payment-api.test.ts tests/unit/inventory-module.test.ts tests/unit/shipping-module.test.ts tests/unit/notifications.test.ts tests/unit/checkout-webhook.test.ts tests/unit/checkout-cron.test.ts
 
       - name: Build Next.js standalone
         env:
