@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 11-27-2026 09:53
-last_updated: 12-01-2026 12:00
+last_updated: 12-01-2026 13:00
 project: chlorophyll
 project_key: NOKEY
 tracking_system: file-system
@@ -51,11 +51,11 @@ development_status:
   2-5-cron-d-expiration-60-s-tie-breaker-3ds2-tardif-et-reprise-ap: review
   epic-2-retrospective: optional
 
-  epic-3: in-progress
-  3-1-facturation-pdf-séquentielle-immuable-outbox-r2-privé-10-ans: review
-  3-2-notifications-email-transactionnelles-resend-react-email-v6: review
-  3-3-suivi-invité-anti-énumération-suivi-suivi-token-et-télécharg: review
-  3-4-compte-client-facultatif-connexion-compte-historique-et-droi: review
+  epic-3: done
+  3-1-facturation-pdf-séquentielle-immuable-outbox-r2-privé-10-ans: done
+  3-2-notifications-email-transactionnelles-resend-react-email-v6: done
+  3-3-suivi-invité-anti-énumération-suivi-suivi-token-et-télécharg: done
+  3-4-compte-client-facultatif-connexion-compte-historique-et-droi: done
   epic-3-retrospective: optional
 
   epic-4: backlog
