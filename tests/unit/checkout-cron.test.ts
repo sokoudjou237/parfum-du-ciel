@@ -39,6 +39,7 @@ function fakeProvider(): PaymentProvider {
     createIntent: vi.fn(),
     cancelIntent: vi.fn(async () => {}),
     refundIntent: vi.fn(async () => ({ refundId: 're_cron' })),
+    getReceiptUrl: vi.fn(async () => null),
     verifyWebhook: vi.fn(),
   };
 }

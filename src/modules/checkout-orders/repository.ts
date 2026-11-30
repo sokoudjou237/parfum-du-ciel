@@ -152,6 +152,7 @@ export interface CheckoutRepository {
   processPaymentWebhook?(
     input: ProcessPaymentWebhookInput,
   ): Promise<ProcessPaymentWebhookResult>;
+  setOrderReceiptUrl?(params: { orderId: string; receiptUrl: string }): Promise<boolean>;
   resolvePaymentIncident?(input: ResolvePaymentIncidentInput): Promise<void>;
   runWithCronLock?<T>(fn: () => Promise<T>): Promise<{ acquired: boolean; value?: T }>;
   expireDueCheckoutIntents?(params: {

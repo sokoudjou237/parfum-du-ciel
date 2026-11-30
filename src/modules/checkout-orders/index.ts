@@ -912,6 +912,29 @@ export function createCheckoutOrdersModule(
     }
   }
 
+  const STRIPE_RECEIPT_URL_PREFIX = 'https://pay.stripe.com/';
+
+  /** Best-effort, post-commit: never throws, never logs PII. */
+  async function recordStripeReceipt(orderId: string, paymentIntentId: string): Promise<void> {
+    try {
+      if (!deps.paymentProvider || !deps.repository.setOrderReceiptUrl) {
+        return;
+      }
+      const url = await deps.paymentProvider.getReceiptUrl(paymentIntentId);
+      if (!url) {
+        console.warn('[checkout-orders] Stripe receipt not available');
+        return;
+      }
+      if (!url.startsWith(STRIPE_RECEIPT_URL_PREFIX)) {
+        console.warn('[checkout-orders] Stripe receipt URL rejected (unexpected host)');
+        return;
+      }
+      await deps.repository.setOrderReceiptUrl({ orderId, receiptUrl: url });
+    } catch {
+      console.warn('[checkout-orders] recording Stripe receipt failed');
+    }
+  }
+
   // Post-commit refund: idempotent Stripe key, incident kept OPEN on failure (never throws).
   async function runPostCommitRefund(
     refund: NonNullable<ProcessPaymentWebhookResult['refund']>,
@@ -1105,6 +1128,7 @@ export function createCheckoutOrdersModule(
           currency: 'eur',
           checkoutSessionTokenHash: reservation.checkoutSessionTokenHash,
           idempotencyKey: reservation.checkoutIntentId,
+          receiptEmail: normalizeGuestEmail(parsedRequest.data.customer.email),
           metadata: {
             checkout_intent_id: reservation.checkoutIntentId,
             order_type: reservation.orderType,
@@ -1467,6 +1491,12 @@ export function createCheckoutOrdersModule(
         }
         if (result.refund) {
           await runPostCommitRefund(result.refund, now);
+        }
+        if (
+          (result.outcome === 'ORDER_CREATED' || result.outcome === 'RECOVERED') &&
+          result.orderId
+        ) {
+          await recordStripeReceipt(result.orderId, event.paymentIntentId);
         }
         return {
           ok: true,

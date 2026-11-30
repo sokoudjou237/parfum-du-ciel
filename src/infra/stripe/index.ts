@@ -14,6 +14,11 @@ export interface StripeClientLike {
       params: Stripe.PaymentIntentCreateParams,
       options?: Stripe.RequestOptions,
     ): Promise<Pick<Stripe.PaymentIntent, 'id' | 'client_secret' | 'status'>>;
+    retrieve(
+      id: string,
+      params?: Stripe.PaymentIntentRetrieveParams,
+      options?: Stripe.RequestOptions,
+    ): Promise<{ latest_charge?: unknown }>;
     cancel(
       id: string,
       params?: Stripe.PaymentIntentCancelParams,
@@ -155,6 +160,7 @@ export function createStripePaymentProvider(
           automatic_payment_methods: {
             enabled: true,
           },
+          ...(input.receiptEmail ? { receipt_email: input.receiptEmail } : {}),
           metadata: {
             checkout_session_token_hash: input.checkoutSessionTokenHash,
             ...(input.metadata ?? {}),
@@ -174,6 +180,25 @@ export function createStripePaymentProvider(
         clientSecret: intent.client_secret,
         status: mapPaymentIntentStatus(intent.status),
       };
+    },
+
+    async getReceiptUrl(paymentIntentId: string): Promise<string | null> {
+      const trimmedId = paymentIntentId.trim();
+      if (!trimmedId) {
+        return null;
+      }
+      const client = resolveClient();
+      const intent = await client.paymentIntents.retrieve(trimmedId, {
+        expand: ['latest_charge'],
+      });
+      const charge = intent.latest_charge;
+      if (charge && typeof charge === 'object') {
+        const url = (charge as { receipt_url?: unknown }).receipt_url;
+        if (typeof url === 'string' && url.length > 0) {
+          return url;
+        }
+      }
+      return null;
     },
 
     async cancelIntent(paymentIntentId: string): Promise<void> {

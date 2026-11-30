@@ -17,3 +17,9 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-5-tie-breaker-3ds2-tardif-recuperation-ou-remboursement-idempotent.md`
   summary: Le cron `60 s` (Story 2.5 livrable 1) doit relancer `refundIntent` (clé `refund-{checkoutIntentId}`) pour les `payment_incidents` `REFUND_PENDING`/`REFUND_FAILED` encore `OPEN`, et traiter `RECOVERED` dans les emails/factures de l'Épic 3.
   evidence: le rejeu d'un événement webhook est un `DUPLICATE` ; un crash ou un échec Stripe après commit laisse la cliente débitée sans nouvelle tentative automatique.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-1-recu-stripe-automatique-et-lien-de-recu-sur-la-commande.md`
+  summary: Story 3.1 d'origine reportée — facture PDF séquentielle immuable `PDC-AAAA-NNNNNN` (`invoice_counters`/`invoices`, rendu `@react-pdf/renderer`, archivage R2 privé 10 ans avec adaptateur `ObjectStorage` et SDK S3, rattrapage cron/lecture) et avoirs `AV-AAAA-NNNNNN` ; à valider avec le comptable puis à reprendre si le reçu Stripe ne suffit pas. Prévoir l'adresse postale de la vendeuse dans `store_settings` et mettre à jour AD-5 / `FR18` / `NFR5` / epics 3.1 si la décision est définitive.
+  evidence: décision utilisateur du 2026-11-30 « Reçu Stripe seulement » ; le reçu Stripe n'est pas une facture légale numérotée.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-1-recu-stripe-automatique-et-lien-de-recu-sur-la-commande.md`
+  summary: Obtenir le lien de reçu à la demande (appeler `paymentProvider.getReceiptUrl` quand `orders.receipt_url` est nul) lors de l'envoi de l'email de confirmation (3.2) et de l'affichage dans `/suivi` (3.3) ; prévoir que le lien Stripe expire après 30 jours.
+  evidence: `recordStripeReceipt` est best-effort, sans reprise ; un rejeu du webhook est un `DUPLICATE`.

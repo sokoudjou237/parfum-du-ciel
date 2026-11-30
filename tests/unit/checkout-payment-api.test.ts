@@ -304,6 +304,7 @@ function makeMockPaymentProvider(eventsLog: string[] = []): PaymentProvider {
       eventsLog.push('stripe:cancel_intent');
     }),
     refundIntent: vi.fn(async () => ({ refundId: 're_mock_1' })),
+    getReceiptUrl: vi.fn(async () => null),
     verifyWebhook: vi.fn(async () => ({
       eventId: 'evt_1',
       type: 'payment_intent.succeeded',
@@ -437,6 +438,11 @@ describe('Story 2.3 — Checkout session cookie HMAC & /api/checkout/* routes', 
     expect(setCookieHeader).toContain(`${CHECKOUT_SESSION_COOKIE_NAME}=`);
     expect(setCookieHeader.toLowerCase()).toContain('httponly');
     expect(setCookieHeader.toLowerCase()).toContain('samesite=lax');
+
+    const createArg = (paymentProvider.createIntent as ReturnType<typeof vi.fn>).mock
+      .calls[0]![0] as { receiptEmail?: string; metadata?: Record<string, string> };
+    expect(createArg.receiptEmail).toBe(VALID_BODY.customer.email.trim().toLowerCase());
+    expect(JSON.stringify(createArg.metadata)).not.toContain('@');
 
     const storedIntent = Array.from(intents.values())[0]!;
     expect(storedIntent.status).toBe('PAYMENT_CREATED');

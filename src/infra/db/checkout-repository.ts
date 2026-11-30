@@ -1097,6 +1097,25 @@ export function createPgCheckoutRepository(): CheckoutRepository {
       return result;
     },
 
+    async setOrderReceiptUrl(params: {
+      orderId: string;
+      receiptUrl: string;
+    }): Promise<boolean> {
+      const db = getDb();
+      if (!db) {
+        throw new Error('DATABASE_URL is not configured');
+      }
+      if (!UUID_REGEX.test(params.orderId)) {
+        return false;
+      }
+      const updated = await db
+        .update(orders)
+        .set({ receiptUrl: params.receiptUrl })
+        .where(and(eq(orders.id, params.orderId), isNull(orders.receiptUrl)))
+        .returning({ id: orders.id });
+      return updated.length > 0;
+    },
+
     async attachPaymentIntent(params: {
       checkoutIntentId: string;
       paymentIntentId: string;

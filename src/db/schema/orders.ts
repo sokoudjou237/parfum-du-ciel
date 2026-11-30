@@ -74,6 +74,7 @@ export const orders = pgTable(
     pricingSnapshotJson: jsonb('pricing_snapshot_json')
       .$type<CheckoutPricingSnapshot>()
       .notNull(),
+    receiptUrl: text('receipt_url'),
     paidAt: timestamp('paid_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

@@ -12,6 +12,9 @@ function makeMockStripeClient(
         client_secret: 'pi_test_123_secret_abc',
         status: 'requires_payment_method',
       })),
+      retrieve: vi.fn(async () => ({
+        latest_charge: { receipt_url: 'https://pay.stripe.com/receipts/abc' },
+      })),
       cancel: vi.fn(async () => ({
         id: 'pi_test_123',
         status: 'canceled',
@@ -84,6 +87,7 @@ describe('StripePaymentProvider (AD-1 / AD-4)', () => {
           client_secret: null,
           status: 'requires_payment_method',
         })),
+        retrieve: vi.fn(),
         cancel: vi.fn(),
       },
     });
@@ -128,6 +132,7 @@ describe('StripePaymentProvider (AD-1 / AD-4)', () => {
     const mockClient = makeMockStripeClient({
       paymentIntents: {
         create: vi.fn(),
+        retrieve: vi.fn(),
         cancel: cancelMock,
       },
     });
@@ -209,5 +214,42 @@ describe('StripePaymentProvider (AD-1 / AD-4)', () => {
     await expect(provider.verifyWebhook(rawPayload, '')).rejects.toThrow(
       /stripe-signature/,
     );
+  });
+});
+
+describe('receipts', () => {
+  it('forwards receiptEmail as receipt_email, never in metadata', async () => {
+    const mockClient = makeMockStripeClient();
+    const provider = createStripePaymentProvider({ client: mockClient });
+    await provider.createIntent({
+      amountCents: 1000,
+      currency: 'eur',
+      checkoutSessionTokenHash: 'h',
+      idempotencyKey: 'k',
+      receiptEmail: 'claire@exemple.fr',
+    });
+    const params = (mockClient.paymentIntents.create as ReturnType<typeof vi.fn>).mock
+      .calls[0]![0] as { receipt_email?: string; metadata: Record<string, string> };
+    expect(params.receipt_email).toBe('claire@exemple.fr');
+    expect(JSON.stringify(params.metadata)).not.toContain('claire');
+  });
+
+  it('getReceiptUrl expands latest_charge and returns receipt_url', async () => {
+    const mockClient = makeMockStripeClient();
+    const provider = createStripePaymentProvider({ client: mockClient });
+    expect(await provider.getReceiptUrl('pi_1')).toBe('https://pay.stripe.com/receipts/abc');
+    expect(mockClient.paymentIntents.retrieve).toHaveBeenCalledWith('pi_1', {
+      expand: ['latest_charge'],
+    });
+  });
+
+  it('getReceiptUrl returns null when no charge is expanded', async () => {
+    const mockClient = makeMockStripeClient({
+      paymentIntents: {
+        retrieve: vi.fn(async () => ({ latest_charge: 'ch_1' })),
+      } as unknown as StripeClientLike['paymentIntents'],
+    });
+    const provider = createStripePaymentProvider({ client: mockClient });
+    expect(await provider.getReceiptUrl('pi_1')).toBeNull();
   });
 });

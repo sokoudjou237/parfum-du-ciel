@@ -41,6 +41,7 @@ function fakeProvider(events: Map<string, VerifiedWebhookEvent>): PaymentProvide
     createIntent: vi.fn(),
     cancelIntent: vi.fn(),
     refundIntent: vi.fn(async () => ({ refundId: 're_test' })),
+    getReceiptUrl: vi.fn(async () => null),
     async verifyWebhook(rawBody, signature) {
       const event = events.get(rawBody);
       if (!event || signature !== 'valid-sig') {
@@ -132,6 +133,67 @@ describe('handleStripeWebhook (module, mocked repository)', () => {
       code: 'INTERNAL_ERROR',
     });
   });
+});
+
+describe('receipt recording post-commit (mocked repository)', () => {
+  const events = new Map<string, VerifiedWebhookEvent>([
+    ['ok', { eventId: 'evt_r', type: 'payment_intent.succeeded', paymentIntentId: 'pi_r', payload: {} }],
+  ]);
+  function build(
+    outcome: string,
+    getReceiptUrl: () => Promise<string | null>,
+  ) {
+    const setOrderReceiptUrl = vi.fn(async () => true);
+    const provider = { ...fakeProvider(events), getReceiptUrl: vi.fn(getReceiptUrl) };
+    const mod = createCheckoutOrdersModule({
+      repository: {
+        withTransaction: vi.fn(),
+        releaseDraftBySessionTokenHash: vi.fn(),
+        processPaymentWebhook: vi.fn(async () => ({ outcome, orderId: 'order-1' })) as never,
+        setOrderReceiptUrl,
+      },
+      getStoreSettings: async () => DEFAULT_STORE_SETTINGS,
+      paymentProvider: provider,
+    });
+    return { mod, setOrderReceiptUrl, provider };
+  }
+
+  it.each(['ORDER_CREATED', 'RECOVERED'])('stores a stripe receipt on %s', async (outcome) => {
+    const t = build(outcome, async () => 'https://pay.stripe.com/receipts/x');
+    expect(await t.mod.handleStripeWebhook('ok', 'valid-sig')).toMatchObject({ ok: true });
+    expect(t.setOrderReceiptUrl).toHaveBeenCalledWith({
+      orderId: 'order-1',
+      receiptUrl: 'https://pay.stripe.com/receipts/x',
+    });
+  });
+
+  it('keeps 200 and stores nothing when receipt lookup throws or is null', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const a = build('ORDER_CREATED', async () => {
+      throw new Error('stripe down');
+    });
+    expect(await a.mod.handleStripeWebhook('ok', 'valid-sig')).toMatchObject({ ok: true });
+    const b = build('ORDER_CREATED', async () => null);
+    expect(await b.mod.handleStripeWebhook('ok', 'valid-sig')).toMatchObject({ ok: true });
+    expect(a.setOrderReceiptUrl).not.toHaveBeenCalled();
+    expect(b.setOrderReceiptUrl).not.toHaveBeenCalled();
+  });
+
+  it('rejects non pay.stripe.com URLs', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const t = build('ORDER_CREATED', async () => 'https://evil.example/receipt');
+    await t.mod.handleStripeWebhook('ok', 'valid-sig');
+    expect(t.setOrderReceiptUrl).not.toHaveBeenCalled();
+  });
+
+  it.each(['DUPLICATE', 'OVERSOLD_REFUNDED', 'EXPIRED_REFUNDED', 'IGNORED_NO_INTENT', 'RELEASED'])(
+    'does not call getReceiptUrl on %s',
+    async (outcome) => {
+      const t = build(outcome, async () => 'https://pay.stripe.com/r');
+      await t.mod.handleStripeWebhook('ok', 'valid-sig');
+      expect(t.provider.getReceiptUrl).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('refund post-commit (mocked repository)', () => {
@@ -343,6 +405,43 @@ describe.skipIf(!pgReachable)('checkout webhook PostgreSQL integration', () => {
     const [row] = await db.select().from(products).where(eq(products.id, id));
     return row!;
   }
+
+  it('stores the Stripe receipt URL on the real order and setOrderReceiptUrl is write-once', async () => {
+    const p = await product({ stockQuantity: 5 });
+    const { intentId, piId } = await prepare([{ productId: p.id, quantity: 1 }], 2500);
+    const raw = event('payment_intent.succeeded', piId, 2500);
+    const receiptMod = createCheckoutOrdersModule({
+      repository: createPgCheckoutRepository(),
+      getStoreSettings: async () => DEFAULT_STORE_SETTINGS,
+      getHmacSecret: () => 'pg-test-hmac-secret',
+      paymentProvider: {
+        ...provider,
+        getReceiptUrl: vi.fn(async () => 'https://pay.stripe.com/receipts/test'),
+      },
+    });
+    expect(await receiptMod.handleStripeWebhook(raw, 'valid-sig')).toMatchObject({
+      ok: true,
+      outcome: 'ORDER_CREATED',
+    });
+    const [order] = await db.select().from(orders).where(eq(orders.checkoutIntentId, intentId));
+    expect(order!.receiptUrl).toBe('https://pay.stripe.com/receipts/test');
+
+    const repo = createPgCheckoutRepository();
+    expect(
+      await repo.setOrderReceiptUrl!({
+        orderId: order!.id,
+        receiptUrl: 'https://pay.stripe.com/receipts/other',
+      }),
+    ).toBe(false);
+    expect(
+      await repo.setOrderReceiptUrl!({
+        orderId: 'not-a-uuid',
+        receiptUrl: 'https://pay.stripe.com/receipts/other',
+      }),
+    ).toBe(false);
+    const [after] = await db.select().from(orders).where(eq(orders.id, order!.id));
+    expect(after!.receiptUrl).toBe('https://pay.stripe.com/receipts/test');
+  });
 
   it('confirms a classic order once, decrements stock, and dedups replays/parallel deliveries', async () => {
     const p = await product({ stockQuantity: 5 });
