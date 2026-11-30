@@ -99,3 +99,23 @@ export type TrackingTokenResult =
   | { kind: 'error' }
   | { kind: 'unverified'; summary: TrackingSummary }
   | { kind: 'verified'; detail: TrackingDetail };
+
+/** Row of the customer account history (`/compte`), scoped by `orders.user_id`. */
+export interface AccountOrderRecord {
+  orderNumber: string;
+  status: string;
+  orderType: OrderType;
+  totalTtcCents: number;
+  paidAt: Date;
+  receiptUrl: string | null;
+}
+
+export interface AccountOrderSummary {
+  orderNumber: string;
+  status: string;
+  statusLabel: string;
+  isPreorder: boolean;
+  totalTtcCents: number;
+  paidAt: string;
+  receiptUrl: string | null;
+}

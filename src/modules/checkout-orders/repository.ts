@@ -16,7 +16,7 @@ import type {
   ShippingZoneWithRatesRecord,
 } from '@/modules/pricing-shipping';
 import type { ReleaseCheckoutDraftResult } from './schema';
-import type { TrackingLookupKey, TrackingOrderRecord } from './tracking';
+import type { AccountOrderRecord, TrackingLookupKey, TrackingOrderRecord } from './tracking';
 
 export interface PromotionUsageCounts {
   activeReservedCount: number;
@@ -204,6 +204,8 @@ export interface CheckoutRepository {
     limit: number;
   }): Promise<OpenRefundIncidentRecord[]>;
   findOrderForTracking?(key: TrackingLookupKey): Promise<TrackingOrderRecord | null>;
+  /** Orders of one account, strictly `WHERE orders.user_id = userId` (never by email). */
+  listOrdersForUser?(userId: string): Promise<AccountOrderRecord[]>;
   findOrderEmailData?(orderId: string): Promise<OrderEmailRecord | null>;
   findIntentEmailData?(checkoutIntentId: string): Promise<IntentEmailRecord | null>;
   findRecoveryIntentByTokenHash?(

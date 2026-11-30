@@ -21,6 +21,7 @@ import {
   orderConfirmationSubject,
   type OrderConfirmationLine,
 } from '@/emails/order-confirmation';
+import { PASSWORD_RESET_SUBJECT, PasswordResetEmail } from '@/emails/password-reset';
 import { PAYMENT_FAILED_SUBJECT, PaymentFailedEmail } from '@/emails/payment-failed';
 import type { EmailSender } from '@/ports';
 import type { EmailLogRepository } from './repository';
@@ -82,7 +83,16 @@ export interface LowStockAlertNotification {
   items: LowStockAlertItem[];
 }
 
+export interface PasswordResetNotification {
+  /** Id of the `verifications` row backing the reset token (journal key). */
+  verificationId: string;
+  to: string;
+  firstName: string;
+  resetUrl: string;
+}
+
 export interface NotificationsModule {
+  sendPasswordReset(input: PasswordResetNotification, now?: Date): Promise<void>;
   sendNewOrderAlert(input: NewOrderAlertNotification, now?: Date): Promise<void>;
   sendLowStockAlert(input: LowStockAlertNotification, now?: Date): Promise<void>;
   sendOrderConfirmation(input: OrderConfirmationNotification, now?: Date): Promise<void>;
@@ -174,6 +184,24 @@ export function createNotificationsModule(deps: NotificationsModuleDeps): Notifi
   }
 
   return {
+    async sendPasswordReset(input, now = new Date()) {
+      await sendOnce({
+        type: 'PASSWORD_RESET',
+        relatedId: input.verificationId,
+        to: input.to,
+        now,
+        tag: 'password_reset',
+        build: () =>
+          renderEmail(
+            PASSWORD_RESET_SUBJECT,
+            createElement(PasswordResetEmail, {
+              firstName: input.firstName,
+              resetUrl: input.resetUrl,
+            }),
+          ),
+      });
+    },
+
     async sendOrderConfirmation(input, now = new Date()) {
       await sendOnce({
         type: 'ORDER_CONFIRMATION',

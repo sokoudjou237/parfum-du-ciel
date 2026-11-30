@@ -19,9 +19,11 @@
     "db:seed": "tsx src/db/seed.ts"
   },
   "dependencies": {
+    "@better-auth/drizzle-adapter": "1.7.28",
     "@react-pdf/renderer": "4.9.0",
     "@stripe/react-stripe-js": "^7.1.0",
     "@stripe/stripe-js": "^10.4.0",
+    "better-auth": "1.7.28",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "drizzle-orm": "0.45.4",

@@ -65,7 +65,8 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/parfum_du_ciel
           CHECKOUT_HMAC_SECRET: ci-checkout-hmac-secret-test
-        run: pnpm vitest run tests/unit/checkout-orders.test.ts tests/unit/checkout-payment-api.test.ts tests/unit/inventory-module.test.ts tests/unit/shipping-module.test.ts tests/unit/notifications.test.ts tests/unit/checkout-webhook.test.ts tests/unit/checkout-cron.test.ts tests/unit/checkout-tracking.test.ts tests/unit/checkout-tracking-ui.test.tsx
+          BETTER_AUTH_SECRET: ci-better-auth-secret-test-0123456789abcdef
+        run: pnpm vitest run tests/unit/auth.test.ts tests/unit/account.test.ts tests/unit/checkout-orders.test.ts tests/unit/checkout-payment-api.test.ts tests/unit/inventory-module.test.ts tests/unit/shipping-module.test.ts tests/unit/notifications.test.ts tests/unit/checkout-webhook.test.ts tests/unit/checkout-cron.test.ts tests/unit/checkout-tracking.test.ts tests/unit/checkout-tracking-ui.test.tsx
 
       - name: Build Next.js standalone
         env:
@@ -80,6 +81,8 @@ jobs:
         env:
           APP_ENV: production
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/parfum_du_ciel
+          BETTER_AUTH_SECRET: ci-better-auth-secret-test-0123456789abcdef
+          BETTER_AUTH_TRUSTED_ORIGINS: http://127.0.0.1:3100
         run: pnpm test:e2e
 
   publish-image:

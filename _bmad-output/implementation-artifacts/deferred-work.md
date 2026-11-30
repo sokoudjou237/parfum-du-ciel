@@ -35,3 +35,12 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-3-suivi-invite-anti-enumeration-et-recu.md`
   summary: Story 3.3 — formulaire de renvoi du lien de suivi sur `/suivi/[token]` (numéro + email, réponse neutre, nouvel email `TRACKING_LINK_RESEND`, limite de débit), garde `order.anonymized_at IS NULL` avec la Story 3.4, et endpoint `GET /api/invoices/[orderNumber]` si la facture PDF maison est reprise.
   evidence: AC d'origine de la 3.3 ; reportés pour tenir la spec et parce que la facture PDF est remplacée par le reçu Stripe.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-4-compte-client-authentification-et-historique.md`
+  summary: Story 3.4 (lot 2) — onglet « Données personnelles & RGPD » de `/compte` : export JSON structuré des données de la cliente (profil, commandes, snapshots, consentements CGV), limité à `WHERE user_id = session.user.id`.
+  evidence: scindé du lot 1 (authentification et historique) ; dépend de la table `users` et de `/compte` du lot 1.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-4-compte-client-authentification-et-historique.md`
+  summary: Story 3.4 (lot 3) — anonymisation RGPD : `Dialog` (focus initial `Annuler`, rappel conservation 10 ans, case de confirmation), refus si une commande liée est `PAID`/`PREORDER_PAID`, transaction unique (tombstone `anonymized-[uuid]@anonymized.invalid`, purge `sessions`/`accounts`/`verifications`, effacement PII sur `orders` + `tracking_token_hash = NULL` + `anonymized_at`, purge `checkout_intents` liés et `contact_requests` clos, pseudonyme `email_logs.recipient_email`), déconnexion immédiate ; ajouter la garde `anonymized_at IS NULL` aux pages `/suivi` ; interdit sur le compte `ADMIN`.
+  evidence: scindé du lot 1 ; dépend des tables et de la session du lot 1 ; `rgpd_requests` et la purge de rétention `email_logs` y seront traités.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-4-compte-client-authentification-et-historique.md`
+  summary: Story 3.4 — vérification d'email (inscription) puis rattachement vérifié des commandes invitées au compte ; lever la distinction de statut HTTP à l'inscription avec un email existant ; connexion/onglet "Compte" depuis l'en-tête et redirection vers la page d'origine après connexion.
+  evidence: le lot 1 n'exige pas la vérification d'email et ne rattache que les commandes passées connectée (risque de captation d'anciennes commandes par usurpation d'email).

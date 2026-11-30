@@ -52,6 +52,8 @@ import {
 import {
   TRACKING_STATUS_LABELS,
   trackingStatusLabel,
+  type AccountOrderRecord,
+  type AccountOrderSummary,
   type TrackingDetail,
   type TrackingLookupKey,
   type TrackingOrderRecord,
@@ -130,6 +132,8 @@ export {
 };
 
 export type {
+  AccountOrderRecord,
+  AccountOrderSummary,
   TrackingDetail,
   TrackingSummary,
   TrackingTokenResult,
@@ -229,6 +233,8 @@ export interface TrackingContext {
 }
 
 export interface CheckoutOrdersModule {
+  /** `/compte`: history of the signed-in account, filtered exclusively by `user_id`. */
+  listOrdersForUser(userId: string): Promise<AccountOrderSummary[]>;
   /** `/suivi`: order number + (email | postal code). Neutral on any refusal. */
   lookupTrackingByOrderNumber(
     rawInput: unknown,
@@ -1407,6 +1413,22 @@ export function createCheckoutOrdersModule(
   }
 
   return {
+    async listOrdersForUser(userId: string): Promise<AccountOrderSummary[]> {
+      if (!z.string().uuid().safeParse(userId).success || !deps.repository.listOrdersForUser) {
+        return [];
+      }
+      const records = await deps.repository.listOrdersForUser(userId);
+      return records.map((record) => ({
+        orderNumber: record.orderNumber,
+        status: record.status,
+        statusLabel: trackingStatusLabel(record.status),
+        isPreorder: record.orderType === 'PREORDER',
+        totalTtcCents: record.totalTtcCents,
+        paidAt: record.paidAt.toISOString(),
+        receiptUrl: record.receiptUrl,
+      }));
+    },
+
     async reserveCheckoutIntent(
       rawInput: unknown,
       now = new Date(),

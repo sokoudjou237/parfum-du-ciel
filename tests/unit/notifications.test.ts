@@ -275,6 +275,33 @@ describe('notifications module', () => {
     expect(refund!.text).toContain('Aucune commande');
   });
 
+  it('renders the password reset email once per verification id and never throws on outage', async () => {
+    const { repo, rows } = memoryLogRepo();
+    const sender = fakeSender();
+    const mod = createNotificationsModule({ repository: repo, emailSender: sender });
+    const verificationId = randomUUID();
+    const input = {
+      verificationId,
+      to: 'claire@exemple.fr',
+      firstName: 'Claire',
+      resetUrl: `${SITE}/connexion/reinitialiser?token=tok123`,
+    };
+    await mod.sendPasswordReset(input);
+    await mod.sendPasswordReset(input);
+    expect(sender.send).toHaveBeenCalledTimes(1);
+    const sent = sender.send.mock.calls[0]![0] as SendEmailInput;
+    expect(sent.subject).toBe('Réinitialisation de votre mot de passe');
+    expect(sent.html).toContain(`${SITE}/connexion/reinitialiser?token=tok123`);
+    expect(sent.text).toContain('1 heure');
+    expect(rows.get(`PASSWORD_RESET:${verificationId}`)).toMatchObject({ status: 'SENT' });
+
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    sender.send.mockRejectedValueOnce(new Error('resend down'));
+    const failedId = randomUUID();
+    await expect(mod.sendPasswordReset({ ...input, verificationId: failedId })).resolves.toBeUndefined();
+    expect(rows.get(`PASSWORD_RESET:${failedId}`)).toMatchObject({ status: 'FAILED' });
+  });
+
   it('is a safe no-op against the network without RESEND_API_KEY but keeps a SENT journal row', async () => {
     const { repo, rows } = memoryLogRepo();
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
@@ -299,6 +326,7 @@ describe('checkout triggers (mocked repository)', () => {
       sendAutoRefund: vi.fn(async () => {}),
       sendNewOrderAlert: vi.fn(async () => {}),
       sendLowStockAlert: vi.fn(async () => {}),
+      sendPasswordReset: vi.fn(async () => {}),
     } satisfies NotificationsModule;
   }
   function provider(overrides: Partial<PaymentProvider> = {}): PaymentProvider {
@@ -1221,6 +1249,18 @@ describe.skipIf(!pgReachable)('transactional emails PostgreSQL integration', () 
     await repo.markSent({ type: 'AUTO_REFUND', relatedId, providerMessageId: 'm', now });
     await repo.markFailed({ type: 'AUTO_REFUND', relatedId, errorCode: 'SEND_FAILED', now });
     expect((await logs(relatedId))[0]).toMatchObject({ status: 'SENT', providerMessageId: 'm' });
+  });
+
+  it('the email_logs CHECK constraint accepts a PASSWORD_RESET row', async () => {
+    const repo = createPgEmailLogRepository();
+    const relatedId = randomUUID();
+    intentIds.push(relatedId);
+    const now = new Date();
+    expect(
+      await repo.claim({ type: 'PASSWORD_RESET', relatedId, recipientEmail: 'a@b.fr', now }),
+    ).toBe(true);
+    await repo.markSent({ type: 'PASSWORD_RESET', relatedId, providerMessageId: 'm', now });
+    expect((await logs(relatedId))[0]).toMatchObject({ type: 'PASSWORD_RESET', status: 'SENT' });
   });
 
   it('UNIQUE(type, related_id): a second claim of a SENT row is refused', async () => {

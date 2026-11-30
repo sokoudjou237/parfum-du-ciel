@@ -1,4 +1,5 @@
 export * from './enums';
+export * from './auth';
 export * from './store-settings';
 export * from './editorial';
 export * from './rate-limits';

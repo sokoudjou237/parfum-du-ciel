@@ -41,6 +41,7 @@ import type {
   ReleaseCheckoutDraftResult,
   ResolvePaymentIncidentInput,
   TrackingLookupKey,
+  AccountOrderRecord,
   TrackingOrderRecord,
 } from '@/modules/checkout-orders';
 import type {
@@ -1333,6 +1334,30 @@ export function createPgCheckoutRepository(): CheckoutRepository {
           shipWindow: line.shipWindow,
         })),
       };
+    },
+
+    async listOrdersForUser(userId: string): Promise<AccountOrderRecord[]> {
+      const db = getDb();
+      if (!db) {
+        throw new Error('DATABASE_URL is not configured');
+      }
+      if (!UUID_REGEX.test(userId)) {
+        return [];
+      }
+      const rows = await db
+        .select({
+          orderNumber: orders.orderNumber,
+          status: orders.status,
+          orderType: orders.orderType,
+          totalTtcCents: orders.totalTtcCents,
+          paidAt: orders.paidAt,
+          receiptUrl: orders.receiptUrl,
+        })
+        .from(orders)
+        .where(eq(orders.userId, userId))
+        .orderBy(desc(orders.paidAt), desc(orders.createdAt))
+        .limit(200);
+      return rows;
     },
 
     async findOrderEmailData(orderId: string): Promise<OrderEmailRecord | null> {

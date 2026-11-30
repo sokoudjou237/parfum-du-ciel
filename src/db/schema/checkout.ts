@@ -11,6 +11,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { users } from './auth';
 import { products } from './catalog';
 import {
   checkoutIntentStatusEnum,
@@ -117,7 +118,7 @@ export interface CheckoutPricingSnapshot {
 /**
  * Atomic checkout reservation intent storing frozen pricing, customer, shipping,
  * and item snapshots along with TTL expiration and recovery token hash (AD-3).
- * `user_id` remains a nullable un-constrained UUID until the accounts module (Epic 3).
+ * `user_id` is a nullable FK to `users` (ON DELETE SET NULL).
  */
 export const checkoutIntents = pgTable(
   'checkout_intents',
@@ -125,7 +126,7 @@ export const checkoutIntents = pgTable(
     id: uuid('id').defaultRandom().primaryKey(),
     checkoutSessionTokenHash: text('checkout_session_token_hash').notNull(),
     recoveryTokenHash: text('recovery_token_hash').notNull(),
-    userId: uuid('user_id'),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
     guestEmail: text('guest_email').notNull(),
     customerKeyHash: text('customer_key_hash').notNull(),
     status: checkoutIntentStatusEnum('status').notNull().default('INITIATED'),

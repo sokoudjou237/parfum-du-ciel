@@ -39,7 +39,7 @@ import {
   type SettingsModule,
   type StoreSettings,
 } from '@/modules/settings';
-import type { EmailSender, PaymentProvider, PdfRenderer } from '@/ports';
+import type { EmailSender, PaymentProvider, PdfRenderer, RateLimitStore } from '@/ports';
 
 export interface AppContainer {
   settings: SettingsModule;
@@ -52,6 +52,7 @@ export interface AppContainer {
   emailSender: EmailSender;
   notifications: NotificationsModule;
   pdfRenderer: PdfRenderer;
+  rateLimitStore: RateLimitStore;
 }
 
 let cachedContainer: AppContainer | null = null;
@@ -169,6 +170,7 @@ export function getContainer(): AppContainer {
     emailSender,
     notifications,
     pdfRenderer,
+    rateLimitStore,
   };
 
   return cachedContainer;

@@ -11,6 +11,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { users } from './auth';
 import { products } from './catalog';
 import {
   checkoutIntents,
@@ -29,8 +30,8 @@ import {
 
 /**
  * Paid order created atomically by the Stripe webhook from the frozen
- * `checkout_intents` snapshots (no price recomputation). `user_id` stays a
- * nullable indexed UUID without FK until the accounts module (Story 3.4).
+ * `checkout_intents` snapshots (no price recomputation). `user_id` is a nullable
+ * FK to `users` (ON DELETE SET NULL).
  * Only the SHA-256 hash of the 256-bit tracking token is stored.
  */
 export const orders = pgTable(
@@ -41,7 +42,7 @@ export const orders = pgTable(
     checkoutIntentId: uuid('checkout_intent_id').references(() => checkoutIntents.id, {
       onDelete: 'set null',
     }),
-    userId: uuid('user_id'),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
     guestEmail: text('guest_email').notNull(),
     status: orderStatusEnum('status').notNull(),
     orderType: orderTypeEnum('order_type').notNull(),

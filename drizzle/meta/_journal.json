@@ -71,6 +71,13 @@
       "when": 1796044886548,
       "tag": "0009_tranquil_the_call",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796046778222,
+      "tag": "0010_bright_smasher",
+      "breakpoints": true
     }
   ]
 }

@@ -105,10 +105,24 @@ async function seedOrder(db: ReturnType<typeof drizzle<typeof schema>>, status: 
   return { id, orderNumber, rawToken, email };
 }
 
+// IP aléatoire par test : la limite de débit (10 essais / 15 min / IP) persiste entre deux passes E2E.
+function randomIp(): string {
+  const octet = () => 1 + Math.floor(Math.random() * 253);
+  return `10.${octet()}.${octet()}.${octet()}`;
+}
+
 test.describe('Story 3.3 — Suivi invité', () => {
-  const client = postgres(process.env.DATABASE_URL!, { max: 1 });
-  const db = drizzle(client, { schema });
-  const created: string[] = [];
+  // Un client par groupe de tests : Playwright rejoue le describe pour chaque projet (viewport)
+  // dans le même worker, donc un client partagé fermé par afterAll casserait le groupe suivant.
+  let client: ReturnType<typeof postgres>;
+  let db: ReturnType<typeof drizzle<typeof schema>>;
+  let created: string[] = [];
+
+  test.beforeAll(() => {
+    client = postgres(process.env.DATABASE_URL!, { max: 1 });
+    db = drizzle(client, { schema });
+    created = [];
+  });
 
   test.afterAll(async () => {
     for (const id of created) {
@@ -117,10 +131,10 @@ test.describe('Story 3.3 — Suivi invité', () => {
     await client.end();
   });
 
-  test('search: neutral for a wrong combination, detail for the right one', async ({ page }, testInfo) => {
+  test('search: neutral for a wrong combination, detail for the right one', async ({ page }) => {
     const seeded = await seedOrder(db, 'PAID');
     created.push(seeded.id);
-    await page.setExtraHTTPHeaders({ 'x-real-ip': `198.51.100.${10 + testInfo.workerIndex}` });
+    await page.setExtraHTTPHeaders({ 'x-real-ip': randomIp() });
     await page.goto('/suivi');
 
     await page.getByLabel('Numéro de commande').fill(seeded.orderNumber);
@@ -144,10 +158,10 @@ test.describe('Story 3.3 — Suivi invité', () => {
     expect(overflow).toBe(false);
   });
 
-  test('token link: summary first, verification unlocks detail and cookie keeps it', async ({ page, context }, testInfo) => {
+  test('token link: summary first, verification unlocks detail and cookie keeps it', async ({ page, context }) => {
     const seeded = await seedOrder(db, 'PREORDER_PAID');
     created.push(seeded.id);
-    await page.setExtraHTTPHeaders({ 'x-real-ip': `198.51.100.${60 + testInfo.workerIndex}` });
+    await page.setExtraHTTPHeaders({ 'x-real-ip': randomIp() });
     const response = await page.goto(`/suivi/${seeded.rawToken}`);
     expect(response?.headers()['referrer-policy']).toBe('no-referrer');
     expect(response?.headers()['x-robots-tag']).toBe('noindex');

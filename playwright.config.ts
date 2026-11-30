@@ -40,6 +40,8 @@ export default defineConfig({
   webServer: {
     command: `PORT=${port} HOSTNAME=127.0.0.1 node .next/standalone/server.js`,
     url: `${baseURL}/api/health`,
+    // The E2E host differs from NEXT_PUBLIC_SITE_URL: let Better Auth trust it.
+    env: { BETTER_AUTH_TRUSTED_ORIGINS: baseURL },
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
   },

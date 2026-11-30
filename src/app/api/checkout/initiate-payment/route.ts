@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { getSessionUser } from '@/lib/auth';
 import { getClientIpFromHeaders } from '@/lib/client-ip';
 import { getContainer } from '@/lib/container';
 import {
@@ -73,10 +74,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const sessionToken = existingSession?.sessionToken ?? generateCheckoutSessionToken();
   const clientIpKey = getClientIpFromHeaders(request.headers);
 
+  // Optional session: a guest checkout stays possible (`user_id` stays null).
+  const sessionUser = await getSessionUser(request.headers);
+
   const result = await getContainer().checkoutOrders.initiatePayment(body, {
     clientIpKey,
     checkoutSessionToken: sessionToken,
-    userId: null,
+    userId: sessionUser?.id ?? null,
   });
 
   if (!result.ok) {
