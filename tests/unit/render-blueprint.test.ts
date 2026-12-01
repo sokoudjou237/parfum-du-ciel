@@ -14,6 +14,14 @@ describe('render.yaml (démonstration gratuite)', () => {
     expect(blueprint).toContain('healthCheckPath: /api/health');
   });
 
+  it("n'exige aucun identifiant de registre par défaut (image publique), sinon le Blueprint est refusé", () => {
+    const active = blueprint
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('#'))
+      .join('\n');
+    expect(active).not.toMatch(/creds:|fromRegistryCreds/);
+  });
+
   it('crée une base PostgreSQL 18 et la relie par DATABASE_URL', () => {
     expect(blueprint).toMatch(/postgresMajorVersion: "18"/);
     expect(blueprint).toMatch(/key: DATABASE_URL\s+fromDatabase:/);

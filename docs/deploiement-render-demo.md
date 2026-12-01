@@ -23,20 +23,29 @@ achats de test. Ce n'est **pas** une mise en production : voir « Limites » ci-
 
 ## 1. Prérequis
 1. **Pousser le code sur GitHub** (`git push`) : la CI construit alors l'image
-   `ghcr.io/sokoudjou237/parfum-du-ciel:latest`. Vérifiez dans GitHub > Actions que le travail « CI Verify & Build GHCR » est vert.
-2. **Image privée ?** Par défaut, l'image d'un dépôt privé est privée. Créez un jeton GitHub :
-   GitHub > Settings > Developer settings > Personal access tokens > *Tokens (classic)* > cocher **`read:packages`**.
+   `ghcr.io/sokoudjou237/parfum-du-ciel:latest`. Vérifiez dans GitHub > Actions que le travail « CI Verify & Build GHCR » est vert
+   (le paquet n'apparaît qu'après un premier travail réussi).
+2. Un compte **Render** (render.com) et un compte **Stripe** en **mode test**.
+
+## 2. Autoriser Render à télécharger l'image (choisir A **ou** B)
+Par défaut, l'image d'un dépôt privé est privée sur GitHub.
+
+**A. Rendre l'image publique (le plus simple pour une démonstration).**
+GitHub > votre profil > *Packages* > `parfum-du-ciel` > *Package settings* > *Danger Zone* > *Change visibility* > **Public**.
+L'image contient l'application compilée, **jamais les secrets** (ils sont saisis dans Render). Rien d'autre à faire : le
+`render.yaml` fourni fonctionne tel quel.
+
+**B. Garder l'image privée.**
+1. Créez un jeton GitHub : Settings > Developer settings > Personal access tokens > *Tokens (classic)* > cocher **`read:packages`**.
    Copiez le jeton (il ne s'affiche qu'une fois).
-3. Un compte **Render** (render.com) et un compte **Stripe** en **mode test**.
+2. Render > *Workspace Settings* > *Container Registry Credentials* > *Add credential* :
+   **Name** `ghcr-parfum-du-ciel` (exactement), **Registry** GitHub Container Registry, **Username** votre identifiant GitHub,
+   **Personal Access Token** le jeton.
+3. Dans `render.yaml`, ajoutez sous la ligne `url:` du service les lignes indiquées dans le commentaire du fichier
+   (`creds` / `fromRegistryCreds` / `name: ghcr-parfum-du-ciel`), puis poussez le changement **avant** de créer le Blueprint.
 
-## 2. Enregistrer l'accès à l'image dans Render
-Render > *Workspace Settings* > *Container Registry Credentials* > *Add credential* :
-- **Name** : `ghcr-parfum-du-ciel` (exactement ce nom)
-- **Registry** : GitHub Container Registry (`ghcr.io`)
-- **Username** : votre identifiant GitHub
-- **Personal Access Token** : le jeton de l'étape 1
-
-*(Si vous avez rendu l'image publique, supprimez le bloc `creds` de `render.yaml`.)*
+> Si Render affiche `credentials "ghcr-parfum-du-ciel" not found`, c'est que le bloc `creds` est présent alors que
+> l'identifiant n'existe pas encore : retirez le bloc (image publique) ou créez l'identifiant.
 
 ## 3. Créer le service avec le Blueprint
 1. Render > *New +* > **Blueprint** > connecter le dépôt GitHub `sokoudjou237/parfum-du-ciel`.
@@ -90,7 +99,8 @@ Render ne redéploie pas automatiquement quand une nouvelle image `latest` est p
 ## Dépannage
 | Symptôme | Cause probable |
 |---|---|
-| « Image Pull Failed » | Identifiant `ghcr-parfum-du-ciel` absent ou jeton sans `read:packages`, ou image pas encore publiée par la CI. |
+| « Image Pull Failed » | Image privée sans identifiant valide (jeton sans `read:packages`), ou image pas encore publiée par la CI. Le plus simple : rendre l'image publique (étape 2 A). |
+| `credentials "ghcr-parfum-du-ciel" not found` | Le fichier `render.yaml` contient un bloc `creds` mais l'identifiant n'existe pas dans Render (étape 2). |
 | Le service redémarre sans fin | Mémoire de 512 Mo insuffisante, ou base indisponible : lisez les journaux (*Logs*). |
 | Connexion impossible / erreur d'adresse | `NEXT_PUBLIC_SITE_URL` absente ou différente de l'adresse réelle. |
 | Paiement non confirmé | Mauvais `STRIPE_WEBHOOK_SECRET` ou URL du webhook incorrecte (regardez la livraison dans Stripe). |

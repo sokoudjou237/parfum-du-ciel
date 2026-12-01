@@ -7,12 +7,13 @@ services:
     name: parfum-du-ciel-demo
     runtime: image
     image:
-      # Image publiée par la CI GitHub (ghcr.io). Image privée : créer d'abord l'identifiant
-      # « ghcr-parfum-du-ciel » dans Render (Workspace Settings > Container Registry Credentials).
+      # Image publiée par la CI GitHub (ghcr.io). Par défaut le paquet GitHub doit être PUBLIC.
+      # Image privée : créer l'identifiant « ghcr-parfum-du-ciel » dans Render
+      # (Workspace Settings > Container Registry Credentials) puis ajouter, sous `url`, les lignes :
+      #   creds:
+      #     fromRegistryCreds:
+      #       name: ghcr-parfum-du-ciel
       url: ghcr.io/sokoudjou237/parfum-du-ciel:latest
-      creds:
-        fromRegistryCreds:
-          name: ghcr-parfum-du-ciel
     plan: free
     region: frankfurt
     healthCheckPath: /api/health
