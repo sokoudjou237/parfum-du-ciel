@@ -11,6 +11,7 @@ import type {
 } from '@/db/schema';
 import type { ActionErrorCode } from '@/lib/action-result';
 import { buildRateLimitKey } from '@/lib/client-ip';
+import { getSiteOrigin } from '@/lib/site-url';
 import {
   computeProductAvailability,
   type ProductAvailabilityResult,
@@ -1166,7 +1167,7 @@ export function createCheckoutOrdersModule(
   /** Returns null in production when the public site URL is not configured (no localhost links). */
   function resolveSiteUrl(): string | null {
     const raw = (
-      (deps.getSiteUrl ? deps.getSiteUrl() : process.env.NEXT_PUBLIC_SITE_URL) ?? ''
+      (deps.getSiteUrl ? deps.getSiteUrl() : getSiteOrigin()) ?? ''
     ).trim();
     if (!raw) {
       return isProductionRuntime() ? null : 'http://localhost:3000';

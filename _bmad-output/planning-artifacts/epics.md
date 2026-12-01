@@ -566,17 +566,29 @@ So that je puisse rejoindre le ministère ou l'inviter à intervenir.
 **When** la visiteuse lit la page ou envoie une demande
 **Then** `/a-propos` présente la vision, la mission et le fondement biblique fournis par le client, et `/contact` propose les motifs « Inviter la servante Déborah Giroux » (fiche d'invitation), « Poser une question » et « Sujet de prière » avec validation Zod, limitation de débit et envoi à l'adresse d'alerte (`FR33`, `AD-11`).
 
-### Story 6.4: Domaine et mise en production du site unique
+### Story 6.4: Déploiement sur adresse provisoire (staging) et guide d'installation du serveur
 
-As a créatrice,
-I want que le site soit accessible sous `ministèreparfumduciel.com` avec la version sans accent redirigée,
-So that les clientes arrivent toujours sur le bon site, avec des emails et paiements cohérents.
+As a créatrice du ministère,
+I want mettre le site en ligne sur une adresse provisoire protégée, même sans nom de domaine,
+So that je teste le parcours complet (achat test, emails, webhooks) avant la bascule vers le domaine définitif.
 
 **Acceptance Criteria:**
 
-**Given** l'accès au domaine fourni par le client (DNS, TLS Coolify) et les variables `NEXT_PUBLIC_SITE_URL`, `BETTER_AUTH_URL`, origines Stripe et domaine d'envoi Resend (SPF / DKIM)
-**When** le site est déployé
-**Then** `ministèreparfumduciel.com` (forme punycode) et `ministereparfumduciel.com` répondent en HTTPS avec redirection vers le domaine canonique, les emails et liens (suivi, reprise, réinitialisation) utilisent ce domaine, `robots` et sitemap sont corrects et un smoke test de bout en bout (achat de test) réussit (`NFR8`, `AD-10`).
+**Given** un serveur Hetzner `CX23` avec Coolify v4, l'image GHCR publiée par la CI et un guide `docs/deploiement-staging.md`
+**When** la créatrice suit le guide (création du serveur, Coolify, PostgreSQL, variables d'environnement, adresse `sslip.io` en HTTPS, protection par mot de passe, webhook Stripe en mode test, tâche planifiée du cron `60 s`)
+**Then** le site répond sur l'adresse provisoire avec `APP_ENV=staging` (`noindex`, secrets obligatoires comme en production), l'URL publique est lue à l'exécution (aucune reconstruction d'image pour changer d'adresse) et un script `scripts/ops/smoke-test.sh` valide santé, pages clés, en-têtes, webhook et cron sans secret (`NFR8`, `AD-10`, `AD-13`).
+
+### Story 6.5: Bascule vers le domaine définitif `ministèreparfumduciel.com`
+
+As a créatrice,
+I want que le site réponde sous `ministèreparfumduciel.com` avec la version sans accent redirigée,
+So that les clientes arrivent toujours sur le bon site, avec des emails et des paiements cohérents.
+
+**Acceptance Criteria:**
+
+**Given** l'accès au domaine fourni par le client (DNS) et le déploiement provisoire de la Story 6.4
+**When** le domaine est ajouté dans Coolify et les variables `NEXT_PUBLIC_SITE_URL`, `BETTER_AUTH_URL`, l'URL du webhook Stripe et le domaine d'envoi Resend (SPF / DKIM) sont mis à jour
+**Then** `ministèreparfumduciel.com` (forme punycode) et `ministereparfumduciel.com` répondent en HTTPS avec redirection vers le domaine canonique, les emails et liens (suivi, reprise, réinitialisation) utilisent ce domaine, Apple Pay est enregistré chez Stripe, `robots` et sitemap sont corrects et un achat de test réussit de bout en bout (`NFR8`, `AD-10`, `AD-13`).
 
 ---
 

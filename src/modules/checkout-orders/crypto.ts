@@ -39,14 +39,15 @@ export function isProductionRuntime(
 ): boolean {
   const appEnv = env.APP_ENV?.trim().toLowerCase();
   if (appEnv) {
-    return appEnv === 'production';
+    // `staging` is exposed to the Internet: same strictness as production.
+    return appEnv === 'production' || appEnv === 'staging';
   }
   return env.NODE_ENV?.trim().toLowerCase() === 'production';
 }
 
 /**
  * Resolves `CHECKOUT_HMAC_SECRET ?? BETTER_AUTH_SECRET`.
- * Refuses to fall back when running in production (`APP_ENV === 'production'`,
+ * Refuses to fall back when running in production (`APP_ENV` production or staging,
  * or `NODE_ENV === 'production'` when `APP_ENV` is unset).
  */
 export function resolveCheckoutHmacSecret(

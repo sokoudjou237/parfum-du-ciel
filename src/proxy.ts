@@ -41,7 +41,7 @@ export function resolveProxyDecision(input: ProxyDecisionInput): ProxyDecision {
       : null;
 
   const robotsTag =
-    input.appEnv === 'staging' ? 'noindex, nofollow' : null;
+    input.appEnv?.trim().toLowerCase() === 'staging' ? 'noindex, nofollow' : null;
 
   return { redirectTo, robotsTag };
 }
@@ -86,7 +86,7 @@ export function proxy(request: NextRequest): NextResponse {
       return buildProxyResponse(request, decision);
     } catch {
       const response = NextResponse.next();
-      if (process.env.APP_ENV === 'staging') {
+      if (process.env.APP_ENV?.trim().toLowerCase() === 'staging') {
         response.headers.set('X-Robots-Tag', 'noindex, nofollow');
       }
       return response;

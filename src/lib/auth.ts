@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import { accounts, sessions, users, verifications } from '@/db/schema';
 import { getDb } from '@/infra/db';
 import { getContainer } from '@/lib/container';
+import { getSiteOrigin } from '@/lib/site-url';
 import { isProductionRuntime } from '@/modules/checkout-orders';
 
 export const AUTH_MIN_PASSWORD_LENGTH = 8;
@@ -32,7 +33,14 @@ function parseOrigin(raw: string | undefined): string | null {
 
 /** Public origin (`NEXT_PUBLIC_SITE_URL`) used for links and trusted origins. */
 export function resolveSiteOrigin(env: Record<string, string | undefined> = process.env): string {
-  return parseOrigin(env.NEXT_PUBLIC_SITE_URL) ?? 'http://localhost:3000';
+  const origin = getSiteOrigin(env);
+  if (origin) {
+    return origin;
+  }
+  if (isProductionRuntime(env)) {
+    throw new Error('NEXT_PUBLIC_SITE_URL is required (valid http(s) origin) in production/staging');
+  }
+  return 'http://localhost:3000';
 }
 
 /**
@@ -120,7 +128,7 @@ function createAuth() {
       sendResetPassword: async ({ user, token }) => {
         try {
           // Production without a public origin would mail a localhost link: send nothing.
-          if (isProductionRuntime() && !parseOrigin(process.env.NEXT_PUBLIC_SITE_URL)) {
+          if (isProductionRuntime() && !getSiteOrigin()) {
             console.error('[auth] PASSWORD_RESET email skipped: NEXT_PUBLIC_SITE_URL missing');
             return;
           }

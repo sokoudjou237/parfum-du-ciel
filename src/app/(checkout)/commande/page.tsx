@@ -19,10 +19,12 @@ export const metadata: Metadata = {
   },
 };
 
+const STRIPE_PUBLISHABLE_KEY_ENV = 'NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY';
+
 export default async function CommandePage() {
   const storeSettings = await getContainer().settings.getStoreSettings();
-  const stripePublishableKey =
-    process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim() || null;
+  // Dynamic key: a literal NEXT_PUBLIC_* access is inlined at build time (empty in the CI image).
+  const stripePublishableKey = process.env[STRIPE_PUBLISHABLE_KEY_ENV]?.trim() || null;
 
   return (
     <TunnelCheckout

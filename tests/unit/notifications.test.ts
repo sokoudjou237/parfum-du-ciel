@@ -461,6 +461,41 @@ describe('checkout triggers (mocked repository)', () => {
     vi.unstubAllEnvs();
   });
 
+  it('reads NEXT_PUBLIC_SITE_URL at runtime when no getSiteUrl is injected', async () => {
+    const make = (n: NotificationsModule) =>
+      createCheckoutOrdersModule({
+        repository: {
+          withTransaction: vi.fn(),
+          releaseDraftBySessionTokenHash: vi.fn(),
+          processPaymentWebhook: vi.fn(async () => ({
+            outcome: 'ORDER_CREATED' as const,
+            orderId: 'order-1',
+          })),
+          findOrderEmailData: vi.fn(async () => orderRecord),
+        },
+        getStoreSettings: async () => DEFAULT_STORE_SETTINGS,
+        getHmacSecret: () => SECRET,
+        paymentProvider: provider(),
+        notifications: n,
+      });
+    try {
+      vi.stubEnv('APP_ENV', 'staging');
+      vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://12-34-56-78.sslip.io');
+      const ok = fakeNotifications();
+      await make(ok).handleStripeWebhook('payment_intent.succeeded', 'sig');
+      const arg = (ok.sendOrderConfirmation.mock.calls[0] as unknown[])[0] as { trackingUrl: string };
+      expect(new URL(arg.trackingUrl).host).toBe('12-34-56-78.sslip.io');
+
+      vi.stubEnv('NEXT_PUBLIC_SITE_URL', '');
+      const none = fakeNotifications();
+      await make(none).handleStripeWebhook('payment_intent.succeeded', 'sig');
+      expect(none.sendOrderConfirmation).not.toHaveBeenCalled();
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining('ORDER_CONFIRMATION'));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('does not fail the webhook when the email layer throws', async () => {
     const notifications = fakeNotifications();
     notifications.sendOrderConfirmation.mockRejectedValue(new Error('boom'));
