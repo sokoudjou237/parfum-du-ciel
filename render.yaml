@@ -1,0 +1,59 @@
+# Blueprint Render — DÉMONSTRATION GRATUITE (voir docs/deploiement-render-demo.md)
+# Environnement de test uniquement : service web gratuit (s'endort après 15 min sans visite),
+# base PostgreSQL gratuite (expire 30 jours après sa création, sans sauvegarde).
+# Ne jamais y mettre de clés Stripe en mode production.
+services:
+  - type: web
+    name: parfum-du-ciel-demo
+    runtime: image
+    image:
+      # Image publiée par la CI GitHub (ghcr.io). Image privée : créer d'abord l'identifiant
+      # « ghcr-parfum-du-ciel » dans Render (Workspace Settings > Container Registry Credentials).
+      url: ghcr.io/sokoudjou237/parfum-du-ciel:latest
+      creds:
+        fromRegistryCreds:
+          name: ghcr-parfum-du-ciel
+    plan: free
+    region: frankfurt
+    healthCheckPath: /api/health
+    envVars:
+      - key: APP_ENV
+        value: staging
+      - key: PORT
+        value: "10000"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: parfum-du-ciel-db
+          property: connectionString
+      - key: RUN_MIGRATIONS
+        value: "true"
+      - key: RUN_SEED
+        value: "true"
+      # Secrets générés automatiquement par Render (jamais écrits dans le dépôt).
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      - key: CHECKOUT_HMAC_SECRET
+        generateValue: true
+      - key: CRON_SECRET
+        generateValue: true
+      # Valeurs demandées à la création du Blueprint (voir le guide).
+      - key: NEXT_PUBLIC_SITE_URL
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+
+databases:
+  - name: parfum-du-ciel-db
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: "18"
+    databaseName: parfum_du_ciel
+    user: parfum

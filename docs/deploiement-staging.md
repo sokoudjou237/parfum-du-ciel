@@ -186,3 +186,5 @@ Chaque ligne affiche `OK` ou `ÉCHEC` avec la cause ; le code de sortie est `0` 
 ## 16. Et ensuite ?
 
 Quand le nom de domaine définitif est acheté, la **Story 6.5** couvre : domaine, redirection, DNS, domaine d'envoi Resend, Apple Pay et achat de test bout en bout.
+
+> **Démonstration gratuite sans serveur :** pour montrer le site au client pendant quelques semaines, voir `docs/deploiement-render-demo.md` (Render, gratuit, données de test uniquement).
