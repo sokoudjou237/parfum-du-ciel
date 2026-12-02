@@ -810,11 +810,21 @@ describe.skipIf(!pgReachable)('checkout webhook PostgreSQL integration', () => {
       .from(stockReservations)
       .where(eq(stockReservations.checkoutIntentId, intentId));
     expect(reservations.every((r) => r.status === 'CONFIRMED')).toBe(true);
-    const [journal] = await db
+    // Les deux événements (raw, other) courent en parallèle : lequel gagne n'est pas déterministe.
+    // Exactement un journal « RECOVERED » ; l'autre (s'il existe) est refusé car l'intent est déjà récupéré.
+    const journals = await db
       .select()
       .from(webhookEvents)
-      .where(eq(webhookEvents.eventId, events.get(raw)!.eventId));
-    expect(journal!.outcome).toBe('RECOVERED');
+      .where(
+        inArray(webhookEvents.eventId, [
+          events.get(raw)!.eventId,
+          events.get(other)!.eventId,
+        ]),
+      );
+    expect(journals.filter((j) => j.outcome === 'RECOVERED')).toHaveLength(1);
+    expect(
+      journals.every((j) => j.outcome === 'RECOVERED' || j.outcome === 'IGNORED_INELIGIBLE'),
+    ).toBe(true);
     expect(refundSpy).not.toHaveBeenCalled();
   });
 

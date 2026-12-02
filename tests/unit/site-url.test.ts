@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getSiteOrigin, parseSiteOrigin } from '@/lib/site-url';
+import { readRuntimeEnv } from '@/lib/runtime-env';
 import { resolveAuthSecret, resolveSiteOrigin } from '@/lib/auth';
 import { isProductionRuntime, resolveCheckoutHmacSecret } from '@/modules/checkout-orders';
 
@@ -51,6 +52,25 @@ describe('site-url (lecture à l\'exécution)', () => {
       return src.includes('process.env.NEXT_PUBLIC_');
     });
     expect(offenders).toEqual([]);
+  });
+
+  it('aucun fichier serveur ne lit process.env[...] directement (le compilateur figerait la valeur dans le build)', () => {
+    // `process.env[CONSTANTE]` est remplacé à la compilation comme l'accès littéral : passer par readRuntimeEnv().
+    const offenders = collect(path.resolve(__dirname, '../../src')).filter((file) => {
+      const src = fs.readFileSync(file, 'utf8');
+      if (/^\s*(['"])use client\1/m.test(src)) return false;
+      return /process\.env\s*\[/.test(src);
+    });
+    expect(offenders).toEqual([]);
+  });
+
+  it('readRuntimeEnv lit la valeur du serveur à chaque appel', () => {
+    expect(readRuntimeEnv('CLE_TEST', { CLE_TEST: 'a' })).toBe('a');
+    expect(readRuntimeEnv('CLE_TEST', {})).toBeUndefined();
+    vi.stubEnv('CLE_TEST_RUNTIME', 'premiere');
+    expect(readRuntimeEnv('CLE_TEST_RUNTIME')).toBe('premiere');
+    vi.stubEnv('CLE_TEST_RUNTIME', 'seconde');
+    expect(readRuntimeEnv('CLE_TEST_RUNTIME')).toBe('seconde');
   });
 
   it('staging est strict comme production (casse et espaces ignorés)', () => {

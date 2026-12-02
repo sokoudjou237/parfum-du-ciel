@@ -70,7 +70,18 @@ jobs:
         env:
           APP_ENV: production
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/parfum_du_ciel
+          # Valeurs « sentinelles » : elles ne doivent JAMAIS se retrouver figées dans le build (voir l'étape suivante).
+          NEXT_PUBLIC_SITE_URL: https://build-sentinel.example
+          NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: pk_test_build_sentinel
+          NEXT_PUBLIC_YOUTUBE_URL: https://www.youtube.com/@build-sentinel
         run: pnpm build
+
+      - name: Vérifier qu'aucune variable publique n'est figée dans le build
+        run: |
+          if grep -rIlE "build[-_]sentinel" .next/server .next/standalone .next/static 2>/dev/null; then
+            echo "::error::Une variable NEXT_PUBLIC_* est figée à la compilation (lire via readRuntimeEnv)."
+            exit 1
+          fi
 
       - name: Install Playwright Chromium
         run: pnpm exec playwright install --with-deps chromium
@@ -80,6 +91,8 @@ jobs:
           APP_ENV: production
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/parfum_du_ciel
           BETTER_AUTH_SECRET: ci-better-auth-secret-test-0123456789abcdef
+          # Environnement strict (production) : l'adresse publique est obligatoire pour l'authentification.
+          NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3100
           BETTER_AUTH_TRUSTED_ORIGINS: http://127.0.0.1:3100
         run: pnpm test:e2e
 

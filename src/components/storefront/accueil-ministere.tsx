@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { BanniereHero } from '@/components/storefront/banniere-hero';
 import { getContainer } from '@/lib/container';
+import { readRuntimeEnv } from '@/lib/runtime-env';
 import {
   MINISTRY_ACTIVITIES,
   MINISTRY_QUOTE,
@@ -39,7 +40,7 @@ export async function AccueilMinistere() {
     container.settings.getStoreSettings(),
     container.editorial.getHomeShowcase(),
   ]);
-  const youtubeUrl = resolveYoutubeUrl(process.env[YOUTUBE_ENV_KEY]);
+  const youtubeUrl = resolveYoutubeUrl(readRuntimeEnv(YOUTUBE_ENV_KEY));
 
   return (
     <div className="bg-[#FFFFFF]">

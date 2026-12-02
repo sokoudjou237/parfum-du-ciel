@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { TunnelCheckout } from '@/components/checkout/tunnel-checkout';
 import { getContainer } from '@/lib/container';
+import { readRuntimeEnv } from '@/lib/runtime-env';
 import {
   quoteCheckoutShippingAction,
   recalculateCheckoutCartAction,
@@ -24,7 +25,7 @@ const STRIPE_PUBLISHABLE_KEY_ENV = 'NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY';
 export default async function CommandePage() {
   const storeSettings = await getContainer().settings.getStoreSettings();
   // Dynamic key: a literal NEXT_PUBLIC_* access is inlined at build time (empty in the CI image).
-  const stripePublishableKey = process.env[STRIPE_PUBLISHABLE_KEY_ENV]?.trim() || null;
+  const stripePublishableKey = readRuntimeEnv(STRIPE_PUBLISHABLE_KEY_ENV)?.trim() || null;
 
   return (
     <TunnelCheckout

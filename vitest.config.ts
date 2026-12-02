@@ -11,6 +11,9 @@ export default defineConfig({
     // Les suites PostgreSQL ouvrent jusqu'à 18 connexions chacune (pool applicatif + pool de test) :
     // limiter les workers évite de saturer max_connections (100) et des échecs de connexion aléatoires.
     maxWorkers: 4,
+    // Les tests d'intégration (PostgreSQL, hachage des mots de passe) sont plus lents sur la CI.
+    testTimeout: 30_000,
+    hookTimeout: 60_000,
   },
   resolve: {
     alias: {
