@@ -110,3 +110,184 @@ export function computeProductAvailability(
     statusDescription: 'Cette création est actuellement épuisée.',
   };
 }
+
+export const STOCK_ADJUSTMENT_REASONS = [
+  'ARRIVAL',
+  'ADJUSTMENT',
+  'PREORDER_CONFIG',
+  'SWITCH_TO_CLASSIC',
+  'SWITCH_TO_PREORDER',
+  'CATALOG_EDIT',
+] as const;
+
+export const stockAdjustmentReasonSchema = z.enum(STOCK_ADJUSTMENT_REASONS);
+export type StockAdjustmentReason = z.infer<typeof stockAdjustmentReasonSchema>;
+
+export const STOCK_ADJUSTMENT_REASON_LABELS: Record<StockAdjustmentReason, string> = {
+  ARRIVAL: 'Arrivage',
+  ADJUSTMENT: 'Ajustement manuel',
+  PREORDER_CONFIG: 'Configuration précommande',
+  SWITCH_TO_CLASSIC: 'Bascule vente classique',
+  SWITCH_TO_PREORDER: 'Passage en précommande',
+  CATALOG_EDIT: 'Modification fiche produit',
+};
+
+function emptyStringToNull(value: unknown): unknown {
+  if (typeof value === 'string' && value.trim().length === 0) {
+    return null;
+  }
+  return value;
+}
+
+const batchLabelSchema = z.preprocess(
+  emptyStringToNull,
+  z
+    .string()
+    .trim()
+    .max(160, 'Le libellé de lot ne peut pas dépasser 160 caractères.')
+    .nullable(),
+);
+
+const shipWindowRequiredSchema = z
+  .string({ message: 'La fenêtre d’expédition est obligatoire en précommande.' })
+  .trim()
+  .min(1, 'La fenêtre d’expédition est obligatoire en précommande.')
+  .max(200, 'La fenêtre d’expédition ne peut pas dépasser 200 caractères.');
+
+export const adjustStockOperationSchema = z
+  .object({
+    operation: z.literal('ADJUST_STOCK'),
+    productId: z.string().uuid('Identifiant produit invalide.'),
+    delta: z
+      .number({ message: 'La variation doit être un entier.' })
+      .int('La variation doit être un entier.')
+      .refine((value) => value !== 0, 'La variation de stock ne peut pas être égale à 0.')
+      .refine(
+        (value) => value >= -1_000_000 && value <= 1_000_000,
+        'La variation doit être comprise entre -1 000 000 et 1 000 000.',
+      ),
+    reason: z.enum(['ARRIVAL', 'ADJUSTMENT']).default('ARRIVAL'),
+    batchLabel: batchLabelSchema.optional().default(null),
+    confirmZeroAvailable: z.boolean().optional().default(false),
+  })
+  .superRefine((value, ctx) => {
+    if (value.reason === 'ARRIVAL' && value.delta < 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['delta'],
+        message:
+          'Un arrivage doit avoir une variation positive (> 0). Utilisez « Ajustement manuel » pour retirer du stock.',
+      });
+    }
+  });
+
+export type AdjustStockOperationInput = z.infer<typeof adjustStockOperationSchema>;
+
+export const updatePreorderOperationSchema = z.object({
+  operation: z.literal('UPDATE_PREORDER'),
+  productId: z.string().uuid('Identifiant produit invalide.'),
+  preorderQuota: z
+    .number({ message: 'Le quota précommande doit être un entier.' })
+    .int('Le quota précommande doit être un entier.')
+    .min(0, 'Le quota précommande ne peut pas être négatif.')
+    .max(1_000_000),
+  preorderShipWindow: shipWindowRequiredSchema,
+  batchLabel: batchLabelSchema.optional().default(null),
+  confirmZeroAvailable: z.boolean().optional().default(false),
+});
+
+export type UpdatePreorderOperationInput = z.infer<typeof updatePreorderOperationSchema>;
+
+export const switchToClassicOperationSchema = z.object({
+  operation: z.literal('SWITCH_TO_CLASSIC'),
+  productId: z.string().uuid('Identifiant produit invalide.'),
+  freeSurplusStock: z
+    .number({ message: 'Le surplus libre doit être un entier.' })
+    .int('Le surplus libre doit être un entier.')
+    .min(0, 'Le surplus libre ne peut pas être négatif.')
+    .max(1_000_000),
+  receivedUnits: z
+    .number({ message: 'La quantité reçue doit être un entier.' })
+    .int('La quantité reçue doit être un entier.')
+    .min(0)
+    .max(1_000_000)
+    .nullable()
+    .optional()
+    .default(null),
+  batchLabel: batchLabelSchema.optional().default(null),
+  confirmZeroAvailable: z.boolean().optional().default(false),
+});
+
+export type SwitchToClassicOperationInput = z.infer<typeof switchToClassicOperationSchema>;
+
+export const switchToPreorderOperationSchema = z.object({
+  operation: z.literal('SWITCH_TO_PREORDER'),
+  productId: z.string().uuid('Identifiant produit invalide.'),
+  preorderQuota: z
+    .number({ message: 'Le quota précommande doit être un entier.' })
+    .int('Le quota précommande doit être un entier.')
+    .min(0, 'Le quota précommande ne peut pas être négatif.')
+    .max(1_000_000),
+  preorderShipWindow: shipWindowRequiredSchema,
+  batchLabel: batchLabelSchema.optional().default(null),
+  confirmZeroAvailable: z.boolean().optional().default(false),
+});
+
+export type SwitchToPreorderOperationInput = z.infer<typeof switchToPreorderOperationSchema>;
+
+export const adminStockOperationSchema = z.discriminatedUnion('operation', [
+  adjustStockOperationSchema,
+  updatePreorderOperationSchema,
+  switchToClassicOperationSchema,
+  switchToPreorderOperationSchema,
+]);
+
+export type AdminStockOperationInput = z.infer<typeof adminStockOperationSchema>;
+
+/**
+ * Computes free surplus stock available for immediate CLASSIC sale from an arrival,
+ * deducting units still owed to `PREORDER_PAID` orders without letting surplus go negative.
+ */
+export function computeFreeSurplusFromArrival(
+  receivedUnits: number,
+  pendingPreorderOwed: number,
+): number {
+  const safeReceived = Number.isFinite(receivedUnits) ? Math.max(0, Math.trunc(receivedUnits)) : 0;
+  const safeOwed = Number.isFinite(pendingPreorderOwed)
+    ? Math.max(0, Math.trunc(pendingPreorderOwed))
+    : 0;
+  return Math.max(0, safeReceived - safeOwed);
+}
+
+export interface StockAdjustmentHistoryItem {
+  id: string;
+  productId: string;
+  adminUserId: string | null;
+  adminName: string | null;
+  adminEmail: string | null;
+  saleMode: ProductSaleMode;
+  delta: number;
+  reason: string;
+  batchLabel: string | null;
+  createdAt: Date;
+}
+
+export interface AdminProductInventoryContext {
+  productId: string;
+  slug: string;
+  sku: string;
+  title: string;
+  saleMode: ProductSaleMode;
+  stockQuantity: number;
+  preorderQuota: number;
+  preorderSoldCount: number;
+  preorderShipWindow: string | null;
+  lowStockThreshold: number;
+  pendingPreorderOwed: number;
+  activeClassicReserved: number;
+  activePreorderReserved: number;
+  availability: ProductAvailabilityResult;
+  minClassicStock: number;
+  minPreorderQuota: number;
+  adjustments: StockAdjustmentHistoryItem[];
+}

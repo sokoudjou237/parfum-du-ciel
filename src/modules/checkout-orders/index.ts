@@ -15,6 +15,7 @@ import { getSiteOrigin } from '@/lib/site-url';
 import {
   computeProductAvailability,
   type ProductAvailabilityResult,
+  type ProductSaleMode,
 } from '@/modules/inventory';
 import {
   calculateCartPricing,
@@ -63,6 +64,8 @@ import {
   type TrackingVerifiedResult,
 } from './tracking';
 import type {
+  AdminDashboardProductRaw,
+  AdminDashboardRawData,
   CheckoutIntentStatusRecord,
   CheckoutRepository,
   CheckoutReservationTransactionContext,
@@ -135,6 +138,8 @@ export {
 export type {
   AccountOrderRecord,
   AccountOrderSummary,
+  AdminDashboardProductRaw,
+  AdminDashboardRawData,
   TrackingDetail,
   TrackingSummary,
   TrackingTokenResult,
@@ -228,6 +233,87 @@ export function normalizeTrackingOrderNumber(raw: string): string | null {
   return match ? `CMD-${match[1]}-${match[2]}` : null;
 }
 
+export interface AdminLowStockProductAlert {
+  productId: string;
+  slug: string;
+  sku: string;
+  title: string;
+  saleMode: ProductSaleMode;
+  availableForSale: number;
+  lowStockThreshold: number;
+  activeReserved: number;
+}
+
+export interface AdminDashboardKpis {
+  ordersTodayCount: number;
+  ordersTodayRevenueCents: number;
+  pendingPreordersCount: number;
+  activeReservationsCount: number;
+  activeReservedUnits: number;
+  lowStockCount: number;
+  lowStockProducts: AdminLowStockProductAlert[];
+  pendingReviewsCount: number;
+  generatedAt: string;
+}
+
+/**
+ * Computes admin dashboard KPIs from raw DB aggregates using `computeProductAvailability`
+ * so `disponible_vente` and low-stock thresholds share the single source of truth.
+ */
+export function buildAdminDashboardKpis(
+  raw: AdminDashboardRawData,
+  now: Date = new Date(),
+): AdminDashboardKpis {
+  let activeReservedUnits = 0;
+  const lowStockProducts: AdminLowStockProductAlert[] = [];
+
+  for (const product of raw.activeProducts) {
+    const reserved = Math.max(0, Math.trunc(raw.activeReservedByProductId[product.id] ?? 0));
+    activeReservedUnits += reserved;
+
+    const availability = computeProductAvailability({
+      saleMode: product.saleMode,
+      stockQuantity: product.stockQuantity,
+      preorderQuota: product.preorderQuota,
+      preorderSoldCount: product.preorderSoldCount,
+      preorderShipWindow: product.preorderShipWindow,
+      activeReservedQuantity: reserved,
+    });
+
+    if (availability.availableForSale <= product.lowStockThreshold) {
+      lowStockProducts.push({
+        productId: product.id,
+        slug: product.slug,
+        sku: product.sku,
+        title: product.title,
+        saleMode: product.saleMode,
+        availableForSale: availability.availableForSale,
+        lowStockThreshold: product.lowStockThreshold,
+        activeReserved: availability.activeReserved,
+      });
+    }
+  }
+
+  lowStockProducts.sort((a, b) => {
+    if (a.availableForSale !== b.availableForSale) {
+      return a.availableForSale - b.availableForSale;
+    }
+    return a.title.localeCompare(b.title, 'fr');
+  });
+
+  return {
+    ordersTodayCount: Math.max(0, Math.trunc(raw.ordersTodayCount)),
+    ordersTodayRevenueCents: Math.max(0, Math.trunc(raw.ordersTodayRevenueCents)),
+    pendingPreordersCount: Math.max(0, Math.trunc(raw.pendingPreordersCount)),
+    activeReservationsCount: Math.max(0, Math.trunc(raw.activeReservationIntentsCount)),
+    activeReservedUnits,
+    lowStockCount: lowStockProducts.length,
+    lowStockProducts,
+    pendingReviewsCount: 0,
+    generatedAt: now.toISOString(),
+  };
+}
+
 export interface TrackingContext {
   clientIpKey: string;
   now?: Date;
@@ -281,6 +367,7 @@ export interface CheckoutOrdersModule {
     rawToken: string,
     context: RecoveryContext,
   ): Promise<RecoveryIntentResult>;
+  getAdminDashboardKpis(now?: Date): Promise<AdminDashboardKpis>;
 }
 
 export interface ExpirationCronCounters {
@@ -2063,6 +2150,24 @@ export function createCheckoutOrdersModule(
         );
         return { ok: false, code: 'INTERNAL_ERROR' };
       }
+    },
+
+    async getAdminDashboardKpis(now: Date = new Date()): Promise<AdminDashboardKpis> {
+      if (!deps.repository.findAdminDashboardSummary) {
+        return buildAdminDashboardKpis(
+          {
+            ordersTodayCount: 0,
+            ordersTodayRevenueCents: 0,
+            pendingPreordersCount: 0,
+            activeReservationIntentsCount: 0,
+            activeReservedByProductId: {},
+            activeProducts: [],
+          },
+          now,
+        );
+      }
+      const raw = await deps.repository.findAdminDashboardSummary(now);
+      return buildAdminDashboardKpis(raw, now);
     },
   };
 }

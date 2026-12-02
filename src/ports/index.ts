@@ -4,6 +4,10 @@ export type {
   SendEmailInput,
   SendEmailResult,
 } from './email-sender';
+export {
+  StorageConfigurationError,
+  StorageValidationError,
+} from './object-storage';
 export type {
   AllowedImageMimeType,
   ObjectStorage,

@@ -131,3 +131,13 @@ export function isSafeLinkHref(href: string | null | undefined): href is string 
     return false;
   }
 }
+
+/**
+ * Checks that a key is a valid relative media key under `products/` or `editorial/` (never `/images/` or SVG).
+ */
+export function isAllowedR2KeyPrefix(key: string): boolean {
+  if (!isValidMediaKey(key)) {
+    return false;
+  }
+  return key.startsWith('products/') || key.startsWith('editorial/');
+}

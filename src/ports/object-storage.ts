@@ -4,10 +4,26 @@ export type AllowedImageMimeType =
   | 'image/webp'
   | 'image/avif';
 
+export class StorageConfigurationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StorageConfigurationError';
+  }
+}
+
+export class StorageValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StorageValidationError';
+  }
+}
+
 export interface PresignedUploadInput {
   key: string;
   contentType: AllowedImageMimeType;
+  contentLength: number;
   maxBytes: number;
+  cacheControl?: string;
   expiresInSeconds?: number;
 }
 
@@ -15,6 +31,11 @@ export interface PresignedUploadResult {
   uploadUrl: string;
   key: string;
   publicUrl: string;
+  requiredHeaders: {
+    'Content-Type': AllowedImageMimeType;
+    'Cache-Control': string;
+  };
+  expiresAt: string;
 }
 
 /**

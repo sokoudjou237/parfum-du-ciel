@@ -37,8 +37,10 @@ export function buildRemotePatterns(rawUrl: string | undefined): RemotePatterns 
 export function buildContentSecurityPolicy(
   rawR2Url: string | undefined,
   nodeEnv = process.env.NODE_ENV,
+  rawR2EndpointUrl = process.env.R2_ENDPOINT_URL,
 ): string {
   const r2Origin = parseR2Origin(rawR2Url)?.origin;
+  const r2EndpointOrigin = parseR2Origin(rawR2EndpointUrl)?.origin;
   const isDev = nodeEnv === 'development';
 
   const scriptSrc = [
@@ -55,12 +57,15 @@ export function buildContentSecurityPolicy(
     ...(r2Origin ? [r2Origin] : []),
   ].join(' ');
 
-  const connectSrc = [
-    "'self'",
-    'https://api.stripe.com',
-    'https://hooks.stripe.com',
-    ...(r2Origin ? [r2Origin] : []),
-  ].join(' ');
+  const connectSrc = Array.from(
+    new Set([
+      "'self'",
+      'https://api.stripe.com',
+      'https://hooks.stripe.com',
+      ...(r2Origin ? [r2Origin] : []),
+      ...(r2EndpointOrigin ? [r2EndpointOrigin] : []),
+    ]),
+  ).join(' ');
 
   return [
     "default-src 'self'",

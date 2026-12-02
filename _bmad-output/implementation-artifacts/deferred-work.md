@@ -47,3 +47,13 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-3-a-propos-du-ministere-et-contact-invitation.md`
   summary: Formulaire de contact — motif « sujet de prière » : mention de consentement et de conservation (une demande de prière révèle une conviction religieuse, donnée sensible RGPD art. 9), texte à valider avec le client, et durée de conservation ou purge des `contact_requests` correspondantes.
   evidence: le lot 6.3 collecte ces demandes sans mention ni traitement particulier ; l'email d'alerte part en clair vers l'adresse du ministère.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-3-pilotage-precommandes-arrivages-et-bascule-classique.md`
+  summary: Étendre le filtre `/admin/produits?filtre=reservations` aux produits inactifs et aux réservations actives cross-pool (ex. réservations `PREORDER` 3DS2 restées ouvertes après bascule `CLASSIC`).
+  evidence: `listAdminCatalog` (`src/modules/catalog/index.ts`) force `dbStatusFilter = 'actifs'` et filtre sur `availability.activeReserved > 0` (pool courant uniquement), comportement hérité de la Story 4.2.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-3-pilotage-precommandes-arrivages-et-bascule-classique.md`
+  summary: Durcir `EditeurProduitAdmin` et le CRUD catalogue (validation stricte des entiers sans troncature `parseInt`, plafond 12 images vérifié avant upload R2 + `URL.revokeObjectURL`, invalidation `categorySlugs` sur `deleteAdminProductAction`, `productCount` réel sur `updateAdminCategory`, mapping PG `23503`).
+  evidence: Défauts préexistants de la Story 4.2 relevés dans `src/components/admin/editeur-produit-admin.tsx`, `src/modules/catalog/index.ts`, `src/infra/db/catalog-repository.ts` et `src/app/admin/(protected)/produits/actions.ts`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-3-pilotage-precommandes-arrivages-et-bascule-classique.md`
+  summary: Ajouter un bloc `catch` dans `GestionProduitsAdmin.handleConfirmDelete` pour fermer la modale et afficher un toast destructif en cas d'échec réseau/serveur.
+  evidence: `src/components/admin/gestion-produits-admin.tsx` (Story 4.2) utilise `try/finally` sans `catch` autour de `actions.deleteProduct`.

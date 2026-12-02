@@ -215,6 +215,7 @@ export interface CheckoutRepository {
     sessionTokenHash: string;
     checkoutIntentId?: string | null;
   }): Promise<CheckoutIntentStatusRecord | null>;
+  findAdminDashboardSummary?(now: Date): Promise<AdminDashboardRawData>;
 }
 
 export type PaymentWebhookAction = 'CONFIRM' | 'RELEASE';
@@ -290,4 +291,26 @@ export interface OpenRefundIncidentRecord {
   amountCents: number;
   idempotencyKey: string;
   checkoutIntentId?: string | null;
+}
+
+export interface AdminDashboardProductRaw {
+  id: string;
+  slug: string;
+  sku: string;
+  title: string;
+  saleMode: ProductSaleMode;
+  stockQuantity: number;
+  preorderQuota: number;
+  preorderSoldCount: number;
+  preorderShipWindow: string | null;
+  lowStockThreshold: number;
+}
+
+export interface AdminDashboardRawData {
+  ordersTodayCount: number;
+  ordersTodayRevenueCents: number;
+  pendingPreordersCount: number;
+  activeReservationIntentsCount: number;
+  activeReservedByProductId: Record<string, number>;
+  activeProducts: AdminDashboardProductRaw[];
 }

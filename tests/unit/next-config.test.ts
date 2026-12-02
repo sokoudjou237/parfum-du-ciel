@@ -17,15 +17,24 @@ describe('next.config.ts security & R2 configuration', () => {
   });
 
   it('emits strict CSP with self-hosted fonts, Stripe SAQ A, and R2 origin', () => {
-    const csp = buildContentSecurityPolicy('https://cdn.parfumduciel.fr', 'production');
+    const csp = buildContentSecurityPolicy(
+      'https://cdn.parfumduciel.fr',
+      'production',
+      'https://acc.r2.cloudflarestorage.com',
+    );
 
     expect(csp).toContain("font-src 'self'");
     expect(csp).toContain('https://js.stripe.com');
     expect(csp).toContain('https://hooks.stripe.com');
     expect(csp).toContain('https://api.stripe.com');
     expect(csp).toContain('https://cdn.parfumduciel.fr');
+    expect(csp).toContain('connect-src');
+    expect(csp).toContain('https://acc.r2.cloudflarestorage.com');
     expect(csp).toContain("object-src 'none'");
     expect(csp).not.toContain("'unsafe-eval'");
+    const imgSrcPart = csp.split(';').find((part) => part.trim().startsWith('img-src')) ?? '';
+    expect(imgSrcPart).toContain('https://cdn.parfumduciel.fr');
+    expect(imgSrcPart).not.toContain('https://acc.r2.cloudflarestorage.com');
   });
 
   it('forces no-referrer on /commande/reprise/:token* after the global rule', async () => {

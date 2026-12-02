@@ -3,6 +3,8 @@ export type ActionErrorCode =
   | 'RATE_LIMITED'
   | 'NOT_FOUND'
   | 'CONFLICT'
+  | 'UNAUTHORIZED'
+  | 'FORBIDDEN'
   | 'INTERNAL_ERROR';
 
 export type ActionResult<T> =

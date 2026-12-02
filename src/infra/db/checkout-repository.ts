@@ -23,6 +23,7 @@ import {
 } from '@/db/schema';
 import { resolveMediaUrl } from '@/lib/media-url';
 import type {
+  AdminDashboardRawData,
   CheckoutIntentStatusRecord,
   CheckoutRepository,
   ExpiredCheckoutIntentRecord,
@@ -1518,6 +1519,91 @@ export function createPgCheckoutRepository(): CheckoutRepository {
         itemsSnapshot: row.itemsSnapshot,
         customerSnapshot: row.customerSnapshot,
         promoCode: row.promoCode,
+      };
+    },
+
+    async findAdminDashboardSummary(now: Date): Promise<AdminDashboardRawData> {
+      const db = getDb();
+      if (!db) {
+        throw new Error('DATABASE_URL is not configured');
+      }
+
+      const startOfParisDay = sql`(date_trunc('day', timezone('Europe/Paris', ${now.toISOString()}::timestamptz)) AT TIME ZONE 'Europe/Paris')`;
+      const endOfParisDay = sql`(${startOfParisDay} + interval '1 day')`;
+
+      const [orderSummaryRows, activeIntentRows, activeReservedRows, activeProductRows] =
+        await Promise.all([
+          db
+            .select({
+              ordersTodayCount: sql<number>`COUNT(*) FILTER (WHERE ${orders.status} NOT IN ('CANCELED', 'REFUNDED') AND ${orders.paidAt} >= ${startOfParisDay} AND ${orders.paidAt} < ${endOfParisDay})::int`,
+              ordersTodayRevenueCents: sql<number>`COALESCE(SUM(${orders.totalTtcCents}) FILTER (WHERE ${orders.status} NOT IN ('CANCELED', 'REFUNDED') AND ${orders.paidAt} >= ${startOfParisDay} AND ${orders.paidAt} < ${endOfParisDay}), 0)::int`,
+              pendingPreordersCount: sql<number>`COUNT(*) FILTER (WHERE ${orders.status} = 'PREORDER_PAID')::int`,
+            })
+            .from(orders),
+          db
+            .select({
+              activeReservationIntentsCount: sql<number>`COUNT(DISTINCT ${stockReservations.checkoutIntentId})::int`,
+            })
+            .from(stockReservations)
+            .innerJoin(products, eq(stockReservations.productId, products.id))
+            .where(
+              and(
+                isNull(products.deletedAt),
+                eq(products.isActive, true),
+                eq(stockReservations.status, 'RESERVED'),
+                eq(stockReservations.reservedPool, products.saleMode),
+                gt(stockReservations.expiresAt, now),
+              ),
+            ),
+          db
+            .select({
+              productId: stockReservations.productId,
+              reservedTotal: sql<number>`COALESCE(SUM(${stockReservations.quantity}), 0)::int`,
+            })
+            .from(stockReservations)
+            .innerJoin(products, eq(stockReservations.productId, products.id))
+            .where(
+              and(
+                isNull(products.deletedAt),
+                eq(products.isActive, true),
+                eq(stockReservations.status, 'RESERVED'),
+                eq(stockReservations.reservedPool, products.saleMode),
+                gt(stockReservations.expiresAt, now),
+              ),
+            )
+            .groupBy(stockReservations.productId),
+          db
+            .select({
+              id: products.id,
+              slug: products.slug,
+              sku: products.sku,
+              title: products.title,
+              saleMode: products.saleMode,
+              stockQuantity: products.stockQuantity,
+              preorderQuota: products.preorderQuota,
+              preorderSoldCount: products.preorderSoldCount,
+              preorderShipWindow: products.preorderShipWindow,
+              lowStockThreshold: products.lowStockThreshold,
+            })
+            .from(products)
+            .where(and(eq(products.isActive, true), isNull(products.deletedAt)))
+            .orderBy(asc(products.sortOrder), asc(products.title)),
+        ]);
+
+      const activeReservedByProductId: Record<string, number> = {};
+      for (const row of activeReservedRows) {
+        activeReservedByProductId[row.productId] = Number(row.reservedTotal) || 0;
+      }
+
+      const summary = orderSummaryRows[0];
+      return {
+        ordersTodayCount: Number(summary?.ordersTodayCount) || 0,
+        ordersTodayRevenueCents: Number(summary?.ordersTodayRevenueCents) || 0,
+        pendingPreordersCount: Number(summary?.pendingPreordersCount) || 0,
+        activeReservationIntentsCount:
+          Number(activeIntentRows[0]?.activeReservationIntentsCount) || 0,
+        activeReservedByProductId,
+        activeProducts: activeProductRows,
       };
     },
   };

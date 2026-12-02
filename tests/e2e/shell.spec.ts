@@ -209,7 +209,7 @@ test.describe('Story 1.1 — Enveloppe vitrine PARFUM DU CIEL & /api/health', ()
     expect(adminResponse.headers()['location']).toMatch(/\/admin\/connexion$/);
 
     const loginResponse = await request.get('/admin/connexion', { maxRedirects: 0 });
-    expect(loginResponse.status()).toBe(404);
+    expect(loginResponse.status()).toBe(200);
   });
 
   test('respects prefers-reduced-motion: reduce', async ({ page }) => {

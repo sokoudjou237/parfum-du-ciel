@@ -10,6 +10,7 @@ import {
   createPgSettingsRepository,
 } from '@/infra/db';
 import { createReactPdfRenderer } from '@/infra/pdf/react-pdf-renderer';
+import { createR2ObjectStorage } from '@/infra/r2';
 import { createResendEmailSender } from '@/infra/resend';
 import { createStripePaymentProvider } from '@/infra/stripe';
 import { createCatalogModule, type CatalogModule } from '@/modules/catalog';
@@ -39,7 +40,13 @@ import {
   type SettingsModule,
   type StoreSettings,
 } from '@/modules/settings';
-import type { EmailSender, PaymentProvider, PdfRenderer, RateLimitStore } from '@/ports';
+import type {
+  EmailSender,
+  ObjectStorage,
+  PaymentProvider,
+  PdfRenderer,
+  RateLimitStore,
+} from '@/ports';
 
 export interface AppContainer {
   settings: SettingsModule;
@@ -49,6 +56,7 @@ export interface AppContainer {
   pricingShipping: PricingShippingModule;
   checkoutOrders: CheckoutOrdersModule;
   paymentProvider: PaymentProvider;
+  objectStorage: ObjectStorage;
   emailSender: EmailSender;
   notifications: NotificationsModule;
   pdfRenderer: PdfRenderer;
@@ -111,6 +119,7 @@ export function getContainer(): AppContainer {
       baseEditorial.submitContactRequest(rawInput, clientIpKey),
   };
 
+  const objectStorage = createR2ObjectStorage();
   const inventory = createInventoryModule({
     repository: createPgInventoryRepository(),
   });
@@ -118,6 +127,7 @@ export function getContainer(): AppContainer {
   const baseCatalog = createCatalogModule({
     repository: createPgCatalogRepository(),
     inventory,
+    objectStorage,
   });
 
   const getCachedCategories = withRequestCache(
@@ -135,6 +145,14 @@ export function getContainer(): AppContainer {
     getHomeCatalog: getCachedHomeCatalog,
     getCollectionCatalog: (input) => baseCatalog.getCollectionCatalog(input),
     getProductBySlug: getCachedProductBySlug,
+    listAdminCatalog: (input) => baseCatalog.listAdminCatalog(input),
+    createAdminCategory: (rawInput) => baseCatalog.createAdminCategory(rawInput),
+    updateAdminCategory: (id, rawInput) => baseCatalog.updateAdminCategory(id, rawInput),
+    deleteAdminCategory: (id) => baseCatalog.deleteAdminCategory(id),
+    createAdminProduct: (rawInput) => baseCatalog.createAdminProduct(rawInput),
+    updateAdminProduct: (id, rawInput, adminUserId) =>
+      baseCatalog.updateAdminProduct(id, rawInput, adminUserId),
+    deleteAdminProduct: (id) => baseCatalog.deleteAdminProduct(id),
   };
 
   const pricingShipping = createPricingShippingModule({
@@ -167,6 +185,7 @@ export function getContainer(): AppContainer {
     pricingShipping,
     checkoutOrders,
     paymentProvider,
+    objectStorage,
     emailSender,
     notifications,
     pdfRenderer,

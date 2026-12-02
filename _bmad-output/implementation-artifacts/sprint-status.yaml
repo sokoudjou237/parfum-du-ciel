@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 11-27-2026 09:53
-last_updated: 12-01-2026 18:00
+last_updated: 12-02-2026 18:48
 project: chlorophyll
 project_key: NOKEY
 tracking_system: file-system
@@ -58,10 +58,10 @@ development_status:
   3-4-compte-client-facultatif-connexion-compte-historique-et-droi: done
   epic-3-retrospective: optional
 
-  epic-4: backlog
-  4-1-authentification-privée-admin-seed-admin-ts-tableau-de-bord: backlog
-  4-2-gestion-autonome-du-catalogue-simple-catégories-et-visuels-a: backlog
-  4-3-pilotage-des-précommandes-arrivages-avion-bateau-et-bascule: backlog
+  epic-4: in-progress
+  4-1-authentification-privée-admin-seed-admin-ts-tableau-de-bord: review
+  4-2-gestion-autonome-du-catalogue-simple-catégories-et-visuels-a: review
+  4-3-pilotage-des-précommandes-arrivages-avion-bateau-et-bascule: review
   4-4-configuration-autonome-des-promotions-livraisons-multi-zones: backlog
   4-5-gestion-des-commandes-précommandes-expéditions-et-remboursem: backlog
   4-6-annuaire-clients-rgpd-admin-clients-et-éditeur-bannières-5-p: backlog

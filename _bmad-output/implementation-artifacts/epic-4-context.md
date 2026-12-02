@@ -4,7 +4,7 @@
 
 ## Goal
 
-Donner à la créatrice un back-office privé mono-marchand (`/admin`) pour piloter seule sa boutique PARFUM DU CIEL sans développeur : catalogue et visuels sur R2, précommandes et arrivages avion/bateau avec bascule en vente classique, promotions, grilles de livraison, TTL et TVA, commandes/expéditions/remboursements avec avoirs, annuaire clients et RGPD, bannières planifiées et 5 pages fixes. Chaque modification doit se refléter immédiatement en boutique, sans redéploiement.
+Donner à la créatrice un back-office privé mono-marchand (`/admin`) pour piloter seule sa boutique PARFUM DU CIEL sans développeur : catalogue et visuels sur R2, précommandes et arrivages avion/bateau avec bascule en vente classique, promotions, grilles de livraison, TTL et TVA, commandes/expéditions/remboursements avec avoirs, annuaire clients et RGPD, bannières planifiées et 5 pages fixes. Chaque modification doit se refléter immédiatement en boutique, sans redéploiement. Conformément à la proposition de changement du 30 nov. 2026 (site unique du ministère), la Story 4.6 couvre aussi les pages éditoriales du ministère et le téléversement R2 livré en 4.1 sert de prérequis à l'Épic 7.
 
 ## Stories
 
@@ -23,7 +23,7 @@ Donner à la créatrice un back-office privé mono-marchand (`/admin`) pour pilo
 - Promos : `%` en bps, `€` en cents, prix barré, cumul, plancher d'achat, plafonds d'usage global/par cliente, fenêtres de dates. Livraison : pas de trou ni de chevauchement de tranches de poids par zone/format/méthode, activation de destination, douane (mode/surcharge/notice), retrait Toulouse. TTL de réservation `5–10+ min` (défaut 10) ; régime TVA (`art. 293 B` <-> taux configurable en bps) avec double confirmation, sans jamais altérer les factures déjà émises.
 - Commandes : filtres `Toutes`, `Précommandes` (`PREORDER`/`MIXED`), `Classiques`, `Prêtes au retrait` ; passage `READY_FOR_PICKUP` (adresse atelier Toulouse) ou `SHIPPED` (n° ou lien transporteur) envoie l'email correspondant ; remboursement total/partiel Stripe idempotent, commande `REFUNDED`/`CANCELED`, avoir `AV-AAAA-NNNNNN` immuable, email d'annulation/remboursement ; en cas d'échec PSP, statut intact, pas de double remboursement, toast persistant.
 - Clients/RGPD : annuaire unifiant comptes, invités (regroupés par email normalisé) et demandes `/contact?objet=rgpd` ; export JSON ; anonymisation refusée tant qu'une commande liée est `PAID`/`PREORDER_PAID`, rappel conservation comptable 10 ans.
-- Éditorial : bannières `ANNOUNCEMENT`, `HERO` (1–3), `COLLECTION_CARD` (2–4) avec visuels desktop/mobile, ordre et fenêtres `starts_at`/`ends_at` ; 5 slugs fixes uniquement (`/a-propos`, `/faq`, `/contact`, `/cgv`, `/mentions-legales`), titre/Markdown/SEO ; prévisualisation avant publication ; aucune route libre.
+- Éditorial : bannières `ANNOUNCEMENT`, `HERO` (1–3), `COLLECTION_CARD` (2–4) avec visuels desktop/mobile, ordre et fenêtres `starts_at`/`ends_at` ; 5 slugs fixes uniquement (`/a-propos`, `/faq`, `/contact`, `/cgv`, `/mentions-legales`), titre/Markdown/SEO (couvrant les pages du ministère) ; prévisualisation avant publication ; aucune route libre.
 - Alertes seuil bas et avis en attente mis en avant sur le tableau de bord (la modération des avis relève de l'Épic 5).
 
 ## Technical Decisions
@@ -48,7 +48,7 @@ Donner à la créatrice un back-office privé mono-marchand (`/admin`) pour pilo
 
 ## Cross-Story Dependencies
 
-- 4.1 est le socle : `requireAdmin()`, layout/sidebar et présignature R2 servent 4.2 à 4.6 ; le KPI avis/alertes s'appuie sur 4.3 et l'Épic 5.
+- 4.1 est le socle : `requireAdmin()`, layout/sidebar et présignature R2 servent 4.2 à 4.6 (et l'Épic 7 pour R2) ; le KPI avis/alertes s'appuie sur 4.3 et l'Épic 5.
 - 4.2 et 4.3 partagent `/admin/produits` ; 4.3 repose sur les réservations/quotas de l'Épic 2 (`stock_reservations`, `reserved_pool`).
 - 4.4 consomme les moteurs prix/livraison de l'Épic 1/2 ; la bascule TVA doit respecter l'immuabilité des factures de l'Épic 3.
 - 4.5 s'appuie sur la facturation, les avoirs et les emails de l'Épic 3 (statuts, `/api/invoices`) et sur `refundIntent` de l'Épic 2.
